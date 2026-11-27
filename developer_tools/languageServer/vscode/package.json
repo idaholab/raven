@@ -1,0 +1,137 @@
+{
+  "name": "raven-language-support",
+  "displayName": "RAVEN Language Support",
+  "description": "Completion, documentation, live validation, navigation and formatting for RAVEN input files and rook tests specs, including every installed RAVEN plugin.",
+  "version": "0.1.0",
+  "publisher": "idaholab",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/idaholab/raven"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "RAVEN",
+    "INL",
+    "uncertainty quantification",
+    "optimization",
+    "XML"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/raven_framework",
+    "onLanguage:raven",
+    "onLanguage:raven-tests",
+    "onLanguage:xml"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "raven",
+        "aliases": [
+          "RAVEN input",
+          "raven"
+        ],
+        "extensions": [
+          ".raven.xml"
+        ],
+        "firstLine": "^\\s*(<\\?xml[^>]*>\\s*)?(<!--.*?-->\\s*)*<Simulation\\b",
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "raven-tests",
+        "aliases": [
+          "RAVEN tests spec",
+          "raven-tests"
+        ],
+        "filenames": [
+          "tests"
+        ],
+        "configuration": "./tests-language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "raven",
+        "scopeName": "text.xml.raven",
+        "path": "./syntaxes/raven.tmLanguage.json"
+      },
+      {
+        "language": "raven-tests",
+        "scopeName": "source.raven-tests",
+        "path": "./syntaxes/raven-tests.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "RAVEN",
+      "properties": {
+        "raven.ravenRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the RAVEN checkout (the folder with raven_framework). Empty: search the workspace and its parent folders."
+        },
+        "raven.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Python of the RAVEN environment. Empty: use RAVEN's own conda env (scripts/establish_conda_env.sh), falling back to the Python extension's interpreter."
+        },
+        "raven.condaEnv": {
+          "type": "string",
+          "default": "",
+          "description": "Name of the RAVEN conda environment (default: RAVEN_LIBS_NAME, else raven_libraries)."
+        },
+        "raven.validateAllXml": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also check .xml files whose root is <Simulation> even when VS Code opens them as plain XML."
+        },
+        "raven.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace LSP traffic in the RAVEN output channel."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "raven.rebuildSchema",
+        "title": "RAVEN: Rebuild schema (after changing RAVEN or installing a plugin)"
+      },
+      {
+        "command": "raven.restartServer",
+        "title": "RAVEN: Restart language server"
+      },
+      {
+        "command": "raven.showOutput",
+        "title": "RAVEN: Show language server log"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --allow-missing-repository"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.4.0"
+  }
+}

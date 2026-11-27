@@ -1,0 +1,13 @@
+[Tests]
+  [./languageServerProtocol]
+    type = 'PyTest'
+    input = 'test_server_protocol.py'
+    required_libraries = 'pygls'
+  [../]
+  [./languageServerRegressionDecks]
+    type = 'PyTest'
+    input = 'test_regression_decks.py'
+    required_libraries = 'pygls'
+    max_time = 600
+  [../]
+[]
