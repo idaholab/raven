@@ -162,13 +162,19 @@ def reachable(doc, links):
       node = node.parent
     if node is not None and node.get('name'):
       owner.setdefault((node.parent.tag, node.get('name')), []).append(r)
+  defined = {(d.block, d.name) for d in links.definitions}
   while frontier:
     key = frontier.pop()
     if key in reached:
       continue
     reached.add(key)
     for r in owner.get(key, []):
-      frontier.append((r.block, r.name))
+      if (r.block, r.name) in defined:
+        frontier.append((r.block, r.name))
+      else:
+        # a broken reference (a typo) meant one of the entities of that class; treat them all as reached, so one typo
+        # never makes another entity look dormant and downgrade its own errors to warnings
+        frontier.extend((d.block, d.name) for d in links.definitions if d.block == r.block)
   return reached
 
 def _ownerKey(node):
@@ -233,6 +239,9 @@ def check(doc, links):
         if len(kinds) > 1:
           problems.append(Problem(kinds[1].tagRange, ERROR, 'A sampled variable cannot have both a <distribution> and a <function>.', 'variable-source'))
   used = {(r.block, r.name) for r in links.references}
+  defined = {(d.block, d.name) for d in links.definitions}
+  # a class that a broken reference points into: one of its entities was meant, so none of them is "unused"
+  typoClasses = {r.block for r in links.references if (r.block, r.name) not in defined}
   # Steps run through <RunInfo><Sequence>; everything else must be referenced to matter
   sequence = set()
   root = doc.root
@@ -250,7 +259,7 @@ def check(doc, links):
     # Files and OutStreams are also used by name in places not modelled here (Code inputs, OutStream file
     # names), so an "unused" hint there would often be wrong; only blocks whose links are all class references
     # (or the sampler variable references above) get it
-    elif d.block not in ('VariableGroups', 'Files', 'OutStreams') and (d.block, d.name) not in used:
+    elif d.block not in ('VariableGroups', 'Files', 'OutStreams') and d.block not in typoClasses and (d.block, d.name) not in used:
       problems.append(Problem(d.node.attributes['name'].valueRange, INFO, '%s "%s" is never referenced.' % (d.block[:-1] if d.block.endswith('s') else d.block, d.name), 'unused'))
   return problems
 

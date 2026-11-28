@@ -203,6 +203,11 @@ def validate(doc, index):
         spec().parseNode(element, errorList=found, parentList=[rootPath])
       except Exception as err:
         found.append('%s: %s: %s' % (rootPath, type(err).__name__, err))
+      # InputData reports an unknown child twice ("Childs [x] not allowed ..." and "Unrecognized input node x! Allowed: ...");
+      # keep the second, which names the allowed children
+      named = {m.group(1) for msg in found for m in [re.search(r'Unrecognized input node "([^"]+)"', msg)] if m}
+      found = [msg for msg in found if not (re.search(r'Childs "\[([^\]]+)\]" not allowed', msg) and
+                                            set(x.strip() for x in re.search(r'Childs "\[([^\]]+)\]"', msg).group(1).split(',')) <= named)]
       for message in found:
         range_, text = _locate(entity, message, rootPath)
         # an empty value (e.g. a template placeholder <limit></limit>) cannot be converted; say so plainly
