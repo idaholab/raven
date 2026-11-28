@@ -219,8 +219,13 @@ def loadSchema(rebuild=False, log=None):
     sys.path.insert(0, root)
   path = cachePath(root)
   if not rebuild and os.path.exists(path):
-    with open(path, encoding='utf-8') as handle:
-      return json.load(handle)
+    try:
+      with open(path, encoding='utf-8') as handle:
+        return json.load(handle)
+    except (ValueError, OSError):
+      # unreadable cache (e.g. written by an older version, or a disk problem): rebuild instead of failing
+      if log:
+        log('The cached RAVEN schema at %s could not be read; rebuilding it.' % path)
   if log:
     log('Building the RAVEN schema from %s (plugins included); this takes ~10 s once per RAVEN version.' % root)
   # RAVEN prints while importing; keep stdout clean (it is the LSP channel)
@@ -230,9 +235,21 @@ def loadSchema(rebuild=False, log=None):
     schema = buildSchema()
   finally:
     sys.stdout = saved
-  os.makedirs(os.path.dirname(path), exist_ok=True)
-  with open(path, 'w', encoding='utf-8') as handle:
-    json.dump(schema, handle)
+  # Write to a temporary file in the same folder, then rename it into place. A rename is atomic, so a second
+  # server starting at the same time (one per VS Code window) sees either no cache or a complete one, never a
+  # half-written file.
+  import tempfile
+  folder = os.path.dirname(path)
+  os.makedirs(folder, exist_ok=True)
+  fd, tmp = tempfile.mkstemp(prefix='.schema-', suffix='.tmp', dir=folder)
+  try:
+    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+      json.dump(schema, handle)
+    os.replace(tmp, path)
+  except Exception:
+    if os.path.exists(tmp):
+      os.unlink(tmp)
+    raise
   return schema
 
 class SchemaIndex:
