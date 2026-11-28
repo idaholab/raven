@@ -143,6 +143,19 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
     outputChannel: output,
     traceOutputChannel: output,
   };
+  // preflight: the server command with --check exits 3 when pygls is missing from RAVEN's environment
+  const check = serverOptions as { command: string; args?: string[]; options?: cp.SpawnOptions };
+  const pre = cp.spawnSync(check.command, [...(check.args ?? []), '--check'], { ...(check.options ?? {}), encoding: 'utf8', timeout: 120000 });
+  if (pre.status === 3) {
+    const text = (pre.stderr || '').trim();
+    output.appendLine(text);
+    const fix = (text.match(/^\s+(\S+ -m pip install "pygls[^"]*")/m) || [])[1];
+    const choice = await vscode.window.showErrorMessage(
+      'RAVEN language support needs the Python package "pygls" in the RAVEN environment.', ...(fix ? ['Copy install command'] : []), 'Show log');
+    if (choice === 'Copy install command' && fix) { await vscode.env.clipboard.writeText(fix); }
+    if (choice === 'Show log') { output.show(); }
+    return;
+  }
   client = new LanguageClient('raven', 'RAVEN Language Server', serverOptions, clientOptions);
   client.onDidChangeState(e => {
     if (e.newState === State.Running) { output.appendLine('Language server running.'); }
