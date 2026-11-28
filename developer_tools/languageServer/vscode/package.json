@@ -2,7 +2,7 @@
   "name": "raven-language-support",
   "displayName": "RAVEN Language Support",
   "description": "Completion, documentation, live validation, navigation and formatting for RAVEN input files and rook tests specs, including every installed RAVEN plugin.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "idaholab",
   "author": {
     "name": "Mohammad Abdo (@Jimmy-INL)",
