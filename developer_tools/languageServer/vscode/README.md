@@ -1,6 +1,6 @@
 # RAVEN Language Support
 
-![RAVEN Language Support in action: hover documentation, completion, live validation, go to definition](images/demo.gif)
+![RAVEN Language Support in action: hover documentation, completion, live validation, go to definition](https://raw.githubusercontent.com/Jimmy-INL/raven/raven_language_server/developer_tools/languageServer/vscode/images/demo.gif)
 
 Editor support for [RAVEN](https://github.com/idaholab/raven) input files and rook `tests` specs, for RAVEN
 and every installed RAVEN plugin. The schema comes from the RAVEN you run (its own InputData specs), so the
