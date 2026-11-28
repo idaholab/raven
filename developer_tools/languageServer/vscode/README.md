@@ -28,3 +28,7 @@ The server needs `pygls` in that environment: `pip install "pygls>=1.3,<2"`.
 ## Install
 
 `code --install-extension raven-language-support-<version>.vsix`, or **Extensions: Install from VSIX...**
+
+## Author
+
+Mohammad Abdo ([@Jimmy-INL](https://github.com/Jimmy-INL)), Idaho National Laboratory.

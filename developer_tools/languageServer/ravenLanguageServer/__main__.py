@@ -1,4 +1,8 @@
-"""Entry point: python -m ravenLanguageServer (LSP over stdio)."""
+"""
+  Entry point: python -m ravenLanguageServer (LSP over stdio).
+
+  @author: Mohammad Abdo (@Jimmy-INL)
+"""
 import sys
 
 try:
