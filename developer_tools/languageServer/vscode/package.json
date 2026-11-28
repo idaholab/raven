@@ -1,8 +1,8 @@
 {
   "name": "raven-language-support",
   "displayName": "RAVEN Language Support",
-  "description": "Completion, documentation, live validation, navigation and formatting for RAVEN input files and rook tests specs, including every installed RAVEN plugin.",
-  "version": "0.1.3",
+  "description": "By Mohammad Abdo (@Jimmy-INL). Completion, documentation, live validation, navigation and formatting for RAVEN input files and rook tests specs, including every installed RAVEN plugin.",
+  "version": "0.1.4",
   "publisher": "Jimmy-INL",
   "author": {
     "name": "Mohammad Abdo (@Jimmy-INL)",
