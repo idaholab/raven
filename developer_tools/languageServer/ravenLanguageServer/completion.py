@@ -27,7 +27,7 @@ import re
 
 from lsprotocol import types as lsp
 
-from . import crossRefs
+from . import crossRefs, manualDocs
 from .xmlPositions import Document
 
 _OPEN_TAGS = re.compile(r'<(/?)([A-Za-z_:][-A-Za-z0-9_.:]*)([^<>]*?)(/?)>', re.S)
@@ -219,33 +219,115 @@ def _attrDetail(attribute):
     parts.append('default %s' % attribute['default'])
   return ', '.join(parts)
 
-def _markdownSpec(title, spec, extra=''):
+def _same(a, b):
   """
-    Hover text for a spec node.
+    Whether two descriptions say the same thing (one contains the other once whitespace is normalised).
+    @ In, a, str
+    @ In, b, str
+    @ Out, same, bool
+  """
+  norm = lambda t: ' '.join(re.sub(r'[*`"]', '', t).split()).lower()
+  x, y = norm(a), norm(b)
+  return bool(x) and bool(y) and (x[:200] in y or y[:200] in x)
+
+def _tidy(text):
+  """
+    Drop a trailing list lead-in ("... the following attributes:") whose list was cut off.
+    @ In, text, str
+    @ Out, text, str
+  """
+  text = text.rstrip()
+  while text.endswith(':'):
+    cut = max(text.rfind('\n\n'), text.rfind('. '))
+    if cut <= 0:
+      return text[:-1].rstrip()
+    text = text[:cut + (1 if text[cut] == '.' else 0)].rstrip()
+  return text
+
+def _shorten(text, limit=1400):
+  """
+    Cut a long description at a paragraph or sentence end.
+    @ In, text, str
+    @ In, limit, int, optional
+    @ Out, text, str
+  """
+  if len(text) <= limit:
+    return text
+  cut = max(text.rfind('\n\n', 0, limit), text.rfind('. ', 0, limit))
+  return text[:cut + 1 if cut > 0 else limit].rstrip() + ' ...'
+
+def _example(xml, lines=18):
+  """
+    A manual example, shortened, as an XML code block.
+    @ In, xml, str or None
+    @ In, lines, int, optional, maximum lines
+    @ Out, text, str
+  """
+  if not xml:
+    return ''
+  rows = xml.split('\n')
+  body = '\n'.join(rows[:lines]) + ('\n  ...' if len(rows) > lines else '')
+  return '**Example**\n```xml\n%s\n```' % body
+
+def _markdownSpec(title, spec, extra='', manualText='', manual=None):
+  """
+    Hover text for a spec node: type and allowed values, then the spec description, then the manual's.
     @ In, title, str
     @ In, spec, dict
     @ In, extra, str, optional
+    @ In, manualText, str, optional, the manual's description of this node
+    @ In, manual, dict, optional, the manual entry when the node is an entity (intro, example, file)
     @ Out, text, str
   """
   lines = ['**%s**' % title]
   content = (spec.get('contentType') or {})
+  facts = []
   if content.get('type'):
-    lines.append('*content:* `%s`' % content['type'])
+    facts.append('content `%s`' % content['type'])
+  if spec.get('minOccurs') is not None and spec.get('maxOccurs', 0) is not None:
+    facts.append('required' if spec.get('minOccurs') else 'optional')
+  if facts:
+    lines.append('*' + ', '.join(facts) + '*')
   if content.get('enum'):
     lines.append('*allowed:* ' + ', '.join('`%s`' % v for v in content['enum'][:40]))
-  if spec.get('description'):
-    lines.append(spec['description'])
+  description = _tidy(manualDocs.toMarkdown(spec.get('description', '')))
+  if description:
+    lines.append(_shorten(description))
+  if manualText and not _same(manualText, description):
+    text = _tidy(manualText)
+    if manualText.rstrip().endswith(':') and spec.get('children'):
+      # the manual introduces a list of sub-nodes here; name them from the spec
+      text += ' Sub-nodes: ' + ', '.join('`<%s>`' % c['name'] for c in spec['children'][:25]) + '.'
+    lines.append(_shorten(text))
+  if manual is not None:
+    if manual.get('intro') and not _same(manual['intro'], description):
+      lines.append(_shorten(_tidy(manual['intro'])))
+    if manual.get('example'):
+      lines.append(_example(manual['example']))
   if extra:
     lines.append(extra)
+  if manual is not None or manualText:
+    source = manual or {}
+    lines.append('*From the RAVEN user manual%s.*' % ((', %s' % source['file']) if source.get('file') else ''))
   return '\n\n'.join(lines)
 
-def hoverText(doc, position, index, links):
+def _entityTag(node):
+  """
+    The entity (element directly under a top-level block) that a node sits in.
+    @ In, node, Node
+    @ Out, tag, str or None
+  """
+  chain = _ancestors(node)
+  return chain[2].tag if len(chain) > 2 else None
+
+def hoverText(doc, position, index, links, manual=None):
   """
     Markdown for whatever is under the cursor.
     @ In, doc, Document
     @ In, position, tuple(int, int)
     @ In, index, SchemaIndex
     @ In, links, crossRefs.Links
+    @ In, manual, manualDocs.ManualIndex, optional, documentation from the user manual
     @ Out, text, str or None
   """
   item = links.at(position)
@@ -269,7 +351,10 @@ def hoverText(doc, position, index, links):
       attr = next((x for x in (spec or {}).get('attributes', []) if x['name'] == name), None)
       if attr:
         extra = ('*allowed:* ' + ', '.join('`%s`' % v for v in attr['enum'][:40])) if attr.get('enum') else ''
-        return '**%s** (%s)\n\n%s%s' % (name, _attrDetail(attr), attr.get('description', ''), ('\n\n' + extra) if extra else '')
+        description = manualDocs.toMarkdown(attr.get('description', ''))
+        if not description and manual is not None:
+          description = manualDocs.toMarkdown(manual.node(node.tag, name) or '')
+        return '**%s** (%s)\n\n%s%s' % (name, _attrDetail(attr), _shorten(description), ('\n\n' + extra) if extra else '')
       return None
   if spec is None:
     return None
@@ -277,7 +362,15 @@ def hoverText(doc, position, index, links):
     title = '<%s>' % node.tag
     if len(path) == 3 and node.get('subType'):
       title += ' subType="%s"' % node.get('subType')
-    return _markdownSpec(title, spec)
+    entry = manualText = None
+    if manual is not None:
+      if len(path) == 3:                         # an entity: its manual section
+        entry = manual.entity(node.get('subType') or node.tag) or manual.entity(node.tag)
+      elif len(path) > 3:                        # a child: its line in the entity's section
+        manualText = manual.node(_entityTag(node), node.tag)
+      elif len(path) == 2:                       # a top-level block
+        entry = manual.entity(node.tag)
+    return _markdownSpec(title, spec, manualText=manualText or '', manual=entry)
   return None
 
 def _ancestors(node):

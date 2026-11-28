@@ -92,6 +92,7 @@ class RavenLanguageServer(LanguageServer):
     """
     super().__init__('raven-language-server', 'v0.1')
     self.index = None
+    self.manual = None
     self._ready = threading.Event()
     self.parsed = {}
 
@@ -108,6 +109,8 @@ class RavenLanguageServer(LanguageServer):
       schema = schemaIndex.loadSchema(rebuild=rebuild, log=lambda m: print(m, file=sys.stderr))
       schemaIndex.loadAllPlugins()          # validation imports the live factories too
     self.index = schemaIndex.SchemaIndex(schema)
+    from . import manualDocs
+    self.manual = manualDocs.load(schemaIndex.ravenRoot())   # ~30 ms; read each start so manual edits show up
     self._ready.set()
 
   def reportSchema(self):
@@ -304,7 +307,7 @@ def hover(ls, params):
     return None
   ls._ready.wait()
   doc = _doc(ls, params.text_document.uri)
-  text = completionModule.hoverText(doc, (params.position.line, params.position.character), ls.index, crossRefs.Links(doc))
+  text = completionModule.hoverText(doc, (params.position.line, params.position.character), ls.index, crossRefs.Links(doc), ls.manual)
   return lsp.Hover(contents=lsp.MarkupContent(kind=lsp.MarkupKind.Markdown, value=text)) if text else None
 
 def _location(uri, node, range_):

@@ -238,3 +238,12 @@ def test_multirun_input_output_conflict(session):
   assert any(d.get('code') == 'step-io' for d in diagnostics)
   client.notify('textDocument/didChange', {'textDocument': {'uri': uri, 'version': 12}, 'contentChanges': [{'text': DECK}]})
   client.diagnostics(uri)
+
+def test_hover_uses_the_user_manual_where_the_spec_has_no_text(session):
+  # MonteCarlo, samplerInit and ExternalModel have no spec description; their docs live in doc/user_manual
+  client, uri, _ = session
+  for needle, expected in (('<MonteCarlo name', 'Monte-Carlo'), ('<samplerInit', '<limit>'), ('<ExternalModel name', 'external model')):
+    hover = client.request('textDocument/hover', {'textDocument': {'uri': uri}, 'position': _pos(DECK, needle, 2)})
+    text = hover['contents']['value']
+    assert expected.lower() in text.lower(), (needle, text[:300])
+    assert '\\textbf' not in text and '\\xmlNode' not in text, text[:300]
