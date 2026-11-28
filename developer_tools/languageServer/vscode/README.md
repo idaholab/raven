@@ -1,5 +1,7 @@
 # RAVEN Language Support
 
+![RAVEN Language Support in action: hover documentation, completion, live validation, go to definition](images/demo.gif)
+
 Editor support for [RAVEN](https://github.com/idaholab/raven) input files and rook `tests` specs, for RAVEN
 and every installed RAVEN plugin. The schema comes from the RAVEN you run (its own InputData specs), so the
 editor and RAVEN agree, and a newly installed plugin shows up after **RAVEN: Rebuild schema**.

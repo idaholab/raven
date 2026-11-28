@@ -2,8 +2,8 @@
   "name": "raven-language-support",
   "displayName": "RAVEN Language Support",
   "description": "Completion, documentation, live validation, navigation and formatting for RAVEN input files and rook tests specs, including every installed RAVEN plugin.",
-  "version": "0.1.2",
-  "publisher": "idaholab",
+  "version": "0.1.3",
+  "publisher": "Jimmy-INL",
   "author": {
     "name": "Mohammad Abdo (@Jimmy-INL)",
     "url": "https://github.com/Jimmy-INL"
@@ -131,7 +131,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "package": "vsce package --allow-missing-repository"
+    "package": "vsce package --allow-missing-repository --no-rewrite-relative-links"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
