@@ -102,6 +102,7 @@ class DMDBase(SupervisedLearning):
         specifying input of cls.
     """
     specs = super().getInputSpecification()
+    specs.popSub('pivotParameter') # replaced by the DMD-specific one below
     specs.addSub(InputData.parameterInputFactory("light", contentType=InputTypes.BoolType,
                                                  descr=r"""Whether this instance should be light or not. A light instance uses
                                                  less memory since it caches a smaller number of resources.""", default=False))

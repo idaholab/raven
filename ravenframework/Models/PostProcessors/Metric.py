@@ -54,8 +54,6 @@ class Metric(PostProcessorInterface):
     targetsInput = InputData.parameterInputFactory("Targets", contentType=InputTypes.StringListType)
     targetsInput.addParam("type", InputTypes.StringType)
     inputSpecification.addSub(targetsInput)
-    multiOutputInput = InputData.parameterInputFactory("multiOutput", contentType=InputTypes.StringType)
-    inputSpecification.addSub(multiOutputInput)
     multiOutput = InputTypes.makeEnumType('MultiOutput', 'MultiOutputType', ['mean','max','min','raw_values'])
     multiOutputInput = InputData.parameterInputFactory("multiOutput", contentType=multiOutput)
     inputSpecification.addSub(multiOutputInput)
