@@ -40,10 +40,9 @@
       <stopSimulation>mission_time</stopSimulation>
       <includeForTimer>include_900_502</includeForTimer>
     </Code>
-    <ROM name="ROM_test" subType="SciKitLearn">
+    <ROM name="ROM_test" subType="LinearSVC">
       <Features>TIMELOCA,AFWOFF</Features>
       <Target>maapFunctionSimple</Target>
-      <SKLtype>svm|LinearSVC</SKLtype>
     </ROM>
   </Models>
 

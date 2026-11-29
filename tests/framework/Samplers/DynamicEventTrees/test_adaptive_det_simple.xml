@@ -34,10 +34,9 @@
     <Code name="MyRAVEN" subType="RELAP7">
       <executable>%FRAMEWORK_DIR%/../RAVEN-%METHOD%</executable>
     </Code>
-    <ROM name="Acc" subType="SciKitLearn">
+    <ROM name="Acc" subType="LinearSVC">
       <Features>depressurizationOnTime,PressureFailureValue</Features>
       <Target>relapFunctionSimple</Target>
-      <SKLtype>svm|LinearSVC</SKLtype>
     </ROM>
   </Models>
   
