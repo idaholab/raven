@@ -1,0 +1,124 @@
+# Copyright 2017 Battelle Energy Alliance, LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""
+  StatsTestMetric and StatsTestsUtils: the comparisons against scipy on known data, and the metric's
+  input handling.
+
+  @author: Mohammad Abdo (@Jimmy-INL)
+"""
+import builtins
+import os
+import sys
+
+import numpy as np
+import pytest
+from scipy import stats
+
+builtins.profile = lambda f: f
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), *[os.pardir] * 4)))
+from ravenframework.Metrics.metrics import StatsTestsUtils as sU    # noqa: E402
+from ravenframework.Metrics.metrics.Factory import factory          # noqa: E402
+
+RNG = np.random.default_rng(7)
+HIST = RNG.normal(10.0, 1.0, 96).clip(0)
+SAME = HIST.copy()
+SHIFTED = HIST + 3.0
+
+def test_segments_are_equal_length_and_drop_the_partial_one():
+  """
+    buildSegments drops a partial last segment (it used to add an empty or short one).
+    @ In, None
+    @ Out, None
+  """
+  seg = sU.buildSegments(np.arange(10), 3)
+  assert seg.tolist() == [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+  assert sU.buildIntervalSegs(np.arange(7), 3).tolist() == [[0, 3], [1, 4], [2, 5]]
+  assert sU.sumSegments(seg).tolist() == [3, 12, 21]
+  with pytest.raises(ValueError):
+    sU.buildSegments(np.arange(2), 3)
+
+@pytest.mark.parametrize('test, scipyTest', [('fTest', stats.f_oneway), ('ksTest', stats.ks_2samp)])
+def test_full_comparison_matches_scipy(test, scipyTest):
+  """
+    The full comparison is scipy's test on the whole series.
+    @ In, test, str, test name
+    @ In, scipyTest, callable, the scipy test
+    @ Out, None
+  """
+  assert sU.compareFull(HIST, SHIFTED, test)[0] == pytest.approx(scipyTest(HIST, SHIFTED).pvalue)
+
+def test_segment_and_interval_give_one_p_value_each():
+  """
+    Segment comparisons return one p-value per segment, interval comparisons one per offset, and each
+    equals scipy's test on that pair of segments (the original append(i, result) raised TypeError).
+    @ In, None
+    @ Out, None
+  """
+  p = sU.compareSegments(HIST, SHIFTED, 'ksTest', 24)
+  assert p.shape == (4,)
+  for i in range(4):
+    assert p[i] == pytest.approx(stats.ks_2samp(HIST[24 * i:24 * (i + 1)], SHIFTED[24 * i:24 * (i + 1)]).pvalue)
+  q = sU.compareIntervals(HIST, SHIFTED, 'fTest', 24)
+  assert q.shape == (24,)
+  assert q[5] == pytest.approx(stats.f_oneway(HIST[5::24], SHIFTED[5::24]).pvalue)
+  s = sU.compareSegmentSums(HIST, SHIFTED, 'ksTest', 24)
+  assert s[0] == pytest.approx(stats.ks_2samp(HIST.reshape(4, 24).sum(1), SHIFTED.reshape(4, 24).sum(1)).pvalue)
+
+def test_tests_tell_identical_from_shifted_series():
+  """
+    Each test gives a large p-value for identical series and a tiny one for a series shifted by 3 sigma.
+    @ In, None
+    @ Out, None
+  """
+  for test in ('fTest', 'ksTest', 'chiSquare'):
+    assert sU.compareFull(HIST, SAME, test)[0] > 0.9, test
+    assert sU.compareFull(HIST, SHIFTED, test)[0] < 1e-3, test
+
+def test_chi_square_is_a_homogeneity_test_on_shared_bins():
+  """
+    chiSquare bins both series on shared edges and tests the table of counts: identical samples give
+    p = 1, a sample shifted by 3 sigma is rejected, negative values are fine, and the p-value equals
+    scipy's chi2_contingency on the same table (the original chisquare call needed equal totals).
+    @ In, None
+    @ Out, None
+  """
+  assert sU.chiSquareTestPValue(HIST, SAME) == pytest.approx(1.0)
+  assert sU.chiSquareTestPValue(HIST, SHIFTED) < 1e-3
+  assert sU.chiSquareTestPValue(HIST - 20.0, SHIFTED - 20.0) == pytest.approx(sU.chiSquareTestPValue(HIST, SHIFTED))
+  edges = np.histogram_bin_edges(np.concatenate([HIST, SHIFTED]), bins=10)
+  table = np.vstack([np.histogram(HIST, edges)[0], np.histogram(SHIFTED, edges)[0]])
+  table = table[:, table.sum(axis=0) > 0]
+  assert sU.chiSquareTestPValue(HIST, SHIFTED) == pytest.approx(stats.chi2_contingency(table).pvalue)
+
+def test_metric_is_registered_and_reads_its_input():
+  """
+    The metric is in the factory, reads metricType and segmentLength, and runs on (realizations, time) data.
+    @ In, None
+    @ Out, None
+  """
+  assert 'StatsTestMetric' in factory.knownTypes()
+  metric = factory.returnInstance('StatsTestMetric')
+  metric.name = 'm'
+  spec = metric.getInputSpecification()()
+  import xml.etree.ElementTree as ET
+  spec.parseNode(ET.fromstring('<StatsTestMetric name="m"><metricType>segment|ksTest</metricType>'
+                               '<segmentLength>24</segmentLength></StatsTestMetric>'))
+  metric.handleInput(spec)
+  assert (metric.comparison, metric.test, metric.segmentLength) == ('segment', 'ksTest', 24)
+  assert metric.isDynamic()
+  out = metric.run(np.vstack([HIST, HIST]), np.vstack([SHIFTED, SAME]))
+  # one p-value per realization: the smallest over the 4 segments
+  assert out.shape == (2,)
+  assert out[0] == pytest.approx(sU.compareSegments(HIST, SHIFTED, 'ksTest', 24).min())
+  assert out[0] < 0.05 and out[1] > 0.9
