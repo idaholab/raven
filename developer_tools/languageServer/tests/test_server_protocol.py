@@ -120,6 +120,9 @@ class Client:
     self.proc.stdin.flush()
 
   def request(self, method, params, timeout=180):
+    """
+      Send a request and wait for its reply.
+    """
     self.next += 1
     rid = self.next
     self._send({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params})
@@ -130,15 +133,24 @@ class Client:
     return msg['result']
 
   def notify(self, method, params):
+    """
+      Send a notification (no reply).
+    """
     self._send({'jsonrpc': '2.0', 'method': method, 'params': params})
 
   def diagnostics(self, uri, timeout=180):
+    """
+      The next diagnostics published for a document.
+    """
     while True:
       msg = self.notes.get(timeout=timeout)
       if msg['method'] == 'textDocument/publishDiagnostics' and msg['params']['uri'] == uri:
         return msg['params']['diagnostics']
 
   def close(self):
+    """
+      Shut the server down.
+    """
     try:
       self.request('shutdown', None, timeout=20)
       self.notify('exit', None)
@@ -147,6 +159,9 @@ class Client:
 
 @pytest.fixture(scope='module')
 def session():
+  """
+    A server with one deck open, and the diagnostics it published for it.
+  """
   client = Client()
   client.request('initialize', {'processId': None, 'rootUri': None, 'capabilities': {}})
   client.notify('initialized', {})
@@ -163,16 +178,25 @@ def session():
   client.close()
 
 def _pos(text, needle, offset=0):
+  """
+    LSP position (line, character) of a needle in the deck, plus an offset.
+  """
   i = DECK.index(needle) + offset
   line = DECK[:i].count('\n')
   return {'line': line, 'character': i - (DECK[:i].rfind('\n') + 1)}
 
 def test_clean_deck_has_no_errors(session):
+  """
+    Clean deck has no errors.
+  """
   _, _, diagnostics = session
   errors = [d for d in diagnostics if d['severity'] == 1]
   assert errors == [], errors
 
 def test_completion_lists_samplers_including_plugins_registry(session):
+  """
+    Completion lists samplers including plugins registry.
+  """
   client, uri, _ = session
   # cursor right after '<' inside <Samplers>
   edited = DECK.replace('  <Samplers>\n', '  <Samplers>\n    <\n', 1)
@@ -186,22 +210,34 @@ def test_completion_lists_samplers_including_plugins_registry(session):
   client.diagnostics(uri)
 
 def test_completion_offers_entity_names_for_a_reference(session):
+  """
+    Completion offers entity names for a reference.
+  """
   client, uri, _ = session
   items = client.request('textDocument/completion', {'textDocument': {'uri': uri}, 'position': _pos(DECK, '>mc</Sampler>', 1)})['items']
   assert 'mc' in {i['label'] for i in items}
 
 def test_hover_shows_spec_description(session):
+  """
+    Hover shows spec description.
+  """
   client, uri, _ = session
   hover = client.request('textDocument/hover', {'textDocument': {'uri': uri}, 'position': _pos(DECK, 'MonteCarlo name', 2)})
   assert hover and 'MonteCarlo' in hover['contents']['value']
 
 def test_definition_of_a_reference(session):
+  """
+    Definition of a reference.
+  """
   client, uri, _ = session
   locations = client.request('textDocument/definition', {'textDocument': {'uri': uri}, 'position': _pos(DECK, '>mc</Sampler>', 1)})
   assert len(locations) == 1
   assert locations[0]['range']['start']['line'] == DECK[:DECK.index('<MonteCarlo name="mc">')].count('\n')
 
 def test_references_of_a_definition(session):
+  """
+    References of a definition.
+  """
   client, uri, _ = session
   refs = client.request('textDocument/references', {'textDocument': {'uri': uri}, 'position': _pos(DECK, 'name="out"', 6),
                                                     'context': {'includeDeclaration': False}})
@@ -209,16 +245,25 @@ def test_references_of_a_definition(session):
   assert len(refs) == 2
 
 def test_rename_updates_definition_and_references(session):
+  """
+    Rename updates definition and references.
+  """
   client, uri, _ = session
   edit = client.request('textDocument/rename', {'textDocument': {'uri': uri}, 'position': _pos(DECK, 'name="mc"', 6), 'newName': 'monte'})
   assert len(edit['changes'][uri]) == 2
 
 def test_outline(session):
+  """
+    Outline.
+  """
   client, uri, _ = session
   symbols = client.request('textDocument/documentSymbol', {'textDocument': {'uri': uri}})
   assert [s['name'] for s in symbols] == ['RunInfo', 'Distributions', 'Samplers', 'Models', 'DataObjects', 'OutStreams', 'Steps']
 
 def test_errors_are_reported_where_they_are(session):
+  """
+    Errors are reported where they are.
+  """
   client, uri, _ = session
   broken = DECK.replace('<limit>10</limit>', '<limit>ten</limit>').replace('>mc</Sampler>', '>nope</Sampler>')
   client.notify('textDocument/didChange', {'textDocument': {'uri': uri, 'version': 9}, 'contentChanges': [{'text': broken}]})
@@ -231,6 +276,9 @@ def test_errors_are_reported_where_they_are(session):
   client.diagnostics(uri)
 
 def test_multirun_input_output_conflict(session):
+  """
+    Multirun input output conflict.
+  """
   client, uri, _ = session
   broken = DECK.replace('<Input class="DataObjects" type="PointSet">placeholder</Input>', '<Input class="DataObjects" type="PointSet">out</Input>')
   client.notify('textDocument/didChange', {'textDocument': {'uri': uri, 'version': 11}, 'contentChanges': [{'text': broken}]})
@@ -240,6 +288,9 @@ def test_multirun_input_output_conflict(session):
   client.diagnostics(uri)
 
 def test_hover_uses_the_user_manual_where_the_spec_has_no_text(session):
+  """
+    Hover uses the user manual where the spec has no text.
+  """
   # MonteCarlo, samplerInit and ExternalModel have no spec description; their docs live in doc/user_manual
   client, uri, _ = session
   for needle, expected in (('<MonteCarlo name', 'Monte-Carlo'), ('<samplerInit', '<limit>'), ('<ExternalModel name', 'external model')):
