@@ -35,10 +35,9 @@
     <Code name="MyRAVEN" subType="RELAP7">
       <executable>%FRAMEWORK_DIR%/../RAVEN-%METHOD%</executable>
     </Code>
-    <ROM name="Acc" subType="SciKitLearn">
+    <ROM name="Acc" subType="SVC">
       <Features>DG1_time_ratio,DG1recoveryTime,CladTempBranched,PrimPGrecoveryTime,SecPGrecoveryTime</Features>
       <Target>relapFunction</Target>
-      <SKLtype>svm|SVC</SKLtype>
       <kernel>rbf</kernel>
       <gamma>0.8</gamma>
       <tol>0.0001</tol>

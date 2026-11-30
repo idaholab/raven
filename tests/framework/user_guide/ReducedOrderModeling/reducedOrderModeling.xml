@@ -31,7 +31,7 @@
     <ExternalModel ModuleToLoad="../../../AnalyticModels/projectile.py" name="projectile" subType="">
       <variables>v0,angle,r,t,x,y,timeOption</variables>
     </ExternalModel>
-    <ROM name="ROMGaussianProcess" subType="GaussianProcess">
+    <ROM name="ROMGaussianProcess" subType="GaussianProcessRegressor">
       <Features>v0,angle</Features>
       <Target>r,t</Target>
     </ROM>

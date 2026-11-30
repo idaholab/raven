@@ -20,7 +20,7 @@
   <RunInfo>
     <internalParallel>False</internalParallel>
     <WorkingDir>Hierarchical</WorkingDir>
-    <Sequence>readIn1,Hierarchical1,output1,readIn2,Hierarchical2,output2,readIn3,Hierarchical3,output3</Sequence>
+    <Sequence>readIn1,Hierarchical1,output1,readIn2,Hierarchical2,output2,readIn3,Hierarchical3,output3,readIn4,Hierarchical4,output4</Sequence>
     <batchSize>1</batchSize>
     <globalSeed>5489</globalSeed>
   </RunInfo>
@@ -42,6 +42,9 @@
       <gamma>1.0</gamma>
       <degree>2</degree>
       <coef0>1</coef0>
+    </Metric>
+    <Metric name="mahalanobis" subType="PairwiseMetric">
+      <metricType>pairwise|mahalanobis</metricType>
     </Metric>
   </Metrics>
 
@@ -104,14 +107,9 @@
         <SCIPYtype>cluster|Hierarchical</SCIPYtype>
         <method>single</method>
         <metric>euclidean</metric>
-        <level>4</level>
+        <level>0.35</level>
         <criterion>distance</criterion>
-        <dendrogram>true</dendrogram>
-        <truncationMode>lastp</truncationMode>
-        <p>20</p>
-        <leafCounts>True</leafCounts>
-        <showContracted>True</showContracted>
-        <annotatedAbove>10</annotatedAbove>
+        <dendrogram>false</dendrogram>
       </KDD>
     </PostProcessor>
   </Models>
