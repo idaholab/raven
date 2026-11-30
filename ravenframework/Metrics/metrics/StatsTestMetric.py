@@ -61,6 +61,9 @@ class StatsTestMetric(MetricInterface):
     inputSpecification.addSub(InputData.parameterInputFactory('segmentLength', contentType=InputTypes.IntegerType,
         descr=r"""the number of values in each segment, or the stride for \xmlString{interval}.
         Required for every comparison except \xmlString{full}."""), quantity=InputData.Quantity.zero_to_one)
+    inputSpecification.addSub(InputData.parameterInputFactory('bins', contentType=InputTypes.IntegerType,
+        descr=r"""the number of histogram bins for \xmlString{chiSquare} (at least 2); not used by the other
+        tests.""", default=10), quantity=InputData.Quantity.zero_to_one)
     return inputSpecification
 
   def __init__(self):
@@ -75,6 +78,7 @@ class StatsTestMetric(MetricInterface):
     self.comparison = None
     self.test = None
     self.segmentLength = None
+    self.bins = 10
 
   def handleInput(self, paramInput):
     """
@@ -92,6 +96,10 @@ class StatsTestMetric(MetricInterface):
         self.comparison, self.test = parts
       elif child.getName() == 'segmentLength':
         self.segmentLength = child.value
+      elif child.getName() == 'bins':
+        self.bins = child.value
+    if self.bins < 2:
+      self.raiseAnError(IOError, f'Metric "{self.name}": <bins> must be at least 2')
     if self.comparison != 'full':
       if self.segmentLength is None or self.segmentLength < 1:
         self.raiseAnError(IOError, f'Metric "{self.name}": comparison "{self.comparison}" needs <segmentLength> >= 1')
@@ -99,8 +107,10 @@ class StatsTestMetric(MetricInterface):
   def run(self, x, y, weights=None, axis=0, **kwargs):
     """
       Compares each historical series in x with the synthetic series in the same row of y, and returns one
-      p-value per realization: the test's p-value, or for segment and interval comparisons the smallest
-      p-value over the segments (the two series match only if every segment does).
+      p-value per realization: the test's p-value, or for segment and interval comparisons the
+      Bonferroni-adjusted smallest p-value over the k segments, min(1, k * min p). The series match only if
+      every segment does; the adjustment keeps that a valid p-value (the raw minimum gets small by chance as
+      k grows).
       @ In, x, np.ndarray, historical data, shape (number of realizations, number of time steps), or 1-D
       @ In, y, np.ndarray, synthetic data, same shape as x
       @ In, weights, np.ndarray, optional, not used
@@ -116,6 +126,17 @@ class StatsTestMetric(MetricInterface):
                         f'{x.shape} and {y.shape}')
     compare = StatsTestsUtils.COMPARISONS[self.comparison]
     try:
-      return np.array([compare(hist, synth, self.test, self.segmentLength).min() for hist, synth in zip(x, y)])
+      return np.array([self._combine(compare(hist, synth, self.test, self.segmentLength, bins=self.bins))
+                       for hist, synth in zip(x, y)])
     except ValueError as e:
       self.raiseAnError(ValueError, f'Metric "{self.name}": {e}')
+
+  @staticmethod
+  def _combine(pValues):
+    """
+      One p-value from the p-values of k segments: the Bonferroni-adjusted minimum, min(1, k * min p).
+      @ In, pValues, np.ndarray, p-values, one per segment (one for full and segmentSum)
+      @ Out, pValue, float, combined p-value
+    """
+    pValues = np.asarray(pValues, dtype=float)
+    return float(min(1.0, pValues.size * pValues.min()))

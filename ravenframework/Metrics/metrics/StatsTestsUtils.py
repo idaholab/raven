@@ -26,8 +26,9 @@ from scipy import stats
 
 def buildSegments(array, segLength):
   """
-    Groups an array into consecutive segments of length segLength. Values that do not fill a whole last
-    segment are dropped, so every segment has the same length.
+    Groups an array into consecutive segments of length segLength. If the length is not a multiple of
+    segLength, a last segment covering the final segLength values is added; it overlaps the segment
+    before it, so every value is used and every segment has the same length.
     @ In, array, np.ndarray, 1-D data
     @ In, segLength, int, length of each segment (>= 1)
     @ Out, segments, np.ndarray, 2-D array of shape (number of segments, segLength)
@@ -36,22 +37,24 @@ def buildSegments(array, segLength):
   nSegments = len(array) // segLength
   if nSegments == 0:
     raise ValueError(f'a series of length {len(array)} has no segment of length {segLength}')
-  return array[:nSegments * segLength].reshape(nSegments, segLength)
+  segments = array[:nSegments * segLength].reshape(nSegments, segLength)
+  if len(array) % segLength:
+    segments = np.vstack([segments, array[-segLength:]])
+  return segments
 
 def buildIntervalSegs(array, interval):
   """
     Groups an array by stride: segment i holds array[i], array[i + interval], array[i + 2 interval], ...
-    (for example interval 24 on hourly data compares each hour of the day across days). Values that do
-    not complete the last stride are dropped, so every segment has the same length.
+    (for example interval 24 on hourly data compares each hour of the day across days). Every value is
+    used: if the last cycle is incomplete, the offsets it reaches get one more value than the others.
     @ In, array, np.ndarray, 1-D data
     @ In, interval, int, the stride (>= 1)
-    @ Out, segments, np.ndarray, 2-D array of shape (interval, len(array) // interval)
+    @ Out, segments, list(np.ndarray), one 1-D array per offset 0 .. interval-1
   """
   array = np.asarray(array, dtype=float).ravel()
-  nCycles = len(array) // interval
-  if nCycles == 0:
+  if len(array) < interval:
     raise ValueError(f'a series of length {len(array)} has no complete interval of {interval}')
-  return array[:nCycles * interval].reshape(nCycles, interval).T
+  return [array[i::interval] for i in range(interval)]
 
 def sumSegments(segments):
   """
@@ -61,32 +64,35 @@ def sumSegments(segments):
   """
   return np.asarray(segments, dtype=float).sum(axis=1)
 
-def fTestPValue(sample1, sample2):
+def fTestPValue(sample1, sample2, **options):
   """
     One-way ANOVA F-test of equal means.
     @ In, sample1, np.ndarray, 1-D historical sample
     @ In, sample2, np.ndarray, 1-D synthetic sample
+    @ In, options, dict, optional, not used (accepted so all tests share one call)
     @ Out, pValue, float, p-value
   """
   return float(stats.f_oneway(sample1, sample2).pvalue)
 
-def ksTestPValue(sample1, sample2):
+def ksTestPValue(sample1, sample2, **options):
   """
     Two-sample Kolmogorov-Smirnov test of equal distributions.
     @ In, sample1, np.ndarray, 1-D historical sample
     @ In, sample2, np.ndarray, 1-D synthetic sample
+    @ In, options, dict, optional, not used (accepted so all tests share one call)
     @ Out, pValue, float, p-value
   """
   return float(stats.ks_2samp(sample1, sample2).pvalue)
 
-def chiSquareTestPValue(sample1, sample2, bins=10):
+def chiSquareTestPValue(sample1, sample2, bins=10, **options):
   """
     Two-sample chi-square test of homogeneity: are the two samples drawn from the same distribution?
     The values are continuous, so both samples are binned on shared, equal-width bin edges and the
     2 x bins table of counts is tested (scipy.stats.chi2_contingency); empty bins in both are dropped.
     @ In, sample1, np.ndarray, 1-D historical sample
     @ In, sample2, np.ndarray, 1-D synthetic sample
-    @ In, bins, int, optional, number of bins
+    @ In, bins, int, optional, number of bins (>= 2)
+    @ In, options, dict, optional, not used
     @ Out, pValue, float, p-value
   """
   sample1 = np.asarray(sample1, dtype=float).ravel()
@@ -100,55 +106,59 @@ def chiSquareTestPValue(sample1, sample2, bins=10):
 
 TESTS = {'fTest': fTestPValue, 'ksTest': ksTestPValue, 'chiSquare': chiSquareTestPValue}
 
-def compareFull(series1, series2, test, length=None):
+def compareFull(series1, series2, test, length=None, **options):
   """
     Compares two whole series.
     @ In, series1, np.ndarray, 1-D historical series
     @ In, series2, np.ndarray, 1-D synthetic series
     @ In, test, str, one of TESTS
     @ In, length, int, optional, not used
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
     @ Out, pValues, np.ndarray, one p-value
   """
-  return np.array([TESTS[test](np.ravel(series1), np.ravel(series2))])
+  return np.array([TESTS[test](np.ravel(series1), np.ravel(series2), **options)])
 
-def compareSegments(series1, series2, test, length):
+def compareSegments(series1, series2, test, length, **options):
   """
     Compares two series segment by segment (consecutive segments of the given length).
     @ In, series1, np.ndarray, 1-D historical series
     @ In, series2, np.ndarray, 1-D synthetic series
     @ In, test, str, one of TESTS
     @ In, length, int, segment length
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
     @ Out, pValues, np.ndarray, one p-value per segment
   """
   seg1, seg2 = buildSegments(series1, length), buildSegments(series2, length)
   _checkSameShape(seg1, seg2)
-  return np.array([TESTS[test](a, b) for a, b in zip(seg1, seg2)])
+  return np.array([TESTS[test](a, b, **options) for a, b in zip(seg1, seg2)])
 
-def compareIntervals(series1, series2, test, length):
+def compareIntervals(series1, series2, test, length, **options):
   """
     Compares two series stride by stride (see buildIntervalSegs).
     @ In, series1, np.ndarray, 1-D historical series
     @ In, series2, np.ndarray, 1-D synthetic series
     @ In, test, str, one of TESTS
     @ In, length, int, the stride
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
     @ Out, pValues, np.ndarray, one p-value per stride offset
   """
   seg1, seg2 = buildIntervalSegs(series1, length), buildIntervalSegs(series2, length)
-  _checkSameShape(seg1, seg2)
-  return np.array([TESTS[test](a, b) for a, b in zip(seg1, seg2)])
+  _checkSameShape(np.asarray([len(s) for s in seg1]), np.asarray([len(s) for s in seg2]))
+  return np.array([TESTS[test](a, b, **options) for a, b in zip(seg1, seg2)])
 
-def compareSegmentSums(series1, series2, test, length):
+def compareSegmentSums(series1, series2, test, length, **options):
   """
     Compares the sums of consecutive segments of two series (e.g. daily totals of hourly data).
     @ In, series1, np.ndarray, 1-D historical series
     @ In, series2, np.ndarray, 1-D synthetic series
     @ In, test, str, one of TESTS
     @ In, length, int, segment length
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
     @ Out, pValues, np.ndarray, one p-value
   """
   seg1, seg2 = buildSegments(series1, length), buildSegments(series2, length)
   _checkSameShape(seg1, seg2)
-  return np.array([TESTS[test](sumSegments(seg1), sumSegments(seg2))])
+  return np.array([TESTS[test](sumSegments(seg1), sumSegments(seg2), **options)])
 
 COMPARISONS = {'full': compareFull, 'segment': compareSegments, 'interval': compareIntervals,
                'segmentSum': compareSegmentSums}

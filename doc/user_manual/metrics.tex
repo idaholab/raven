@@ -642,19 +642,23 @@ The \xmlNode{Metric} block accepts:
         offset by offset (with 24 on hourly data, each hour of the day is compared across days);
       \item \xmlString{segmentSum}: the sums of consecutive segments (for example daily totals of hourly data).
     \end{itemize}
-    For \xmlString{segment} and \xmlString{interval} the metric is the smallest p-value over the
-    segments: the series match only if every segment does. With many short segments, a small minimum
-    is expected by chance, so judge it against the number of segments.
+    For \xmlString{segment} and \xmlString{interval} the series match only if every segment does, so
+    the metric is the smallest p-value over the $k$ segments, Bonferroni-adjusted: $\min(1, k\,p_{\min})$.
+    The adjustment keeps it a valid p-value; the raw smallest of many p-values is small by chance.
     The test is one of:
     \begin{itemize}
       \item \xmlString{fTest}: one-way ANOVA F-test, equal means;
       \item \xmlString{ksTest}: two-sample Kolmogorov-Smirnov test, equal distributions;
       \item \xmlString{chiSquare}: two-sample chi-square test of homogeneity, equal distributions; both
-        samples are binned on a shared 10-bin histogram.
+        samples are binned on a shared histogram of \xmlNode{bins} bins.
     \end{itemize}
   \item \xmlNode{segmentLength}, \xmlDesc{integer, required unless the comparison is \xmlString{full}},
-    the number of values in each segment, or the stride for \xmlString{interval}. Values that do not
-    complete a last segment are not used.
+    the number of values in each segment, or the stride for \xmlString{interval}. Every value is used:
+    for \xmlString{segment} and \xmlString{segmentSum}, if the series length is not a multiple, a last
+    segment of the final \xmlNode{segmentLength} values overlaps the one before it; for
+    \xmlString{interval}, the offsets an incomplete last cycle reaches get one more value.
+  \item \xmlNode{bins}, \xmlDesc{integer, optional, default 10}, the number of histogram bins for
+    \xmlString{chiSquare} (at least 2); not used by the other tests.
 \end{itemize}
 
 An example of the metric defined in RAVEN is provided below:
