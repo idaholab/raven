@@ -363,12 +363,16 @@
   [../]
   [./stackingRegressor_plotting]
     type = 'RavenFramework'
-    input = 'stackingRegressor_plotting.xml.xml'
-    csv = 'data/outStackingRegressor_plotting.csv'
+    input = 'stackingRegressor_plotting.xml'
     image = 'data/stackingRegressor_scatter-scatter-scatter-scatter-scatter.png'
     required_libraries = 'imageio'
-    skip = "require sklearn version 0.24"
-    rel_err = 0.0001
+    # image tolerance, as in the sibling *_plotting tests: plot rendering differs across platforms
+    rel_err = 0.1
+    [./csv]
+      type = OrderedCSV
+      output = 'data/outStackingRegressor_plotting.csv'
+      rel_err = 0.0001
+    [../]
   [../]
   ##############################################################################
   ## Inconsistent Results

@@ -107,7 +107,7 @@
   [./HierarchicalScipy_SKL]
     type   = 'RavenFramework'
     input  = 'test_dataMiningHierarchical_SKL_Pairwise.xml'
-    csv    = 'Hierarchical/dummy_SKL_1.csv Hierarchical/dummy_SKL_2.csv Hierarchical/dummy_SKL_3.csv'
+    csv    = 'Hierarchical/dummy_SKL_1.csv Hierarchical/dummy_SKL_2.csv Hierarchical/dummy_SKL_3.csv Hierarchical/dummy_SKL_4.csv'
   [../]
   [./interactive_UI]
     type = 'RavenFramework'
