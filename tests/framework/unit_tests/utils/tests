@@ -43,6 +43,8 @@
   type = 'RavenPython'
   input = 'testInputDataToXml.py'
  [../]
+  [./pytestDendrogramWorkerThread]
+    type = 'PyTest'
+    input = 'test_dendrogram_thread_pytest.py'
+  [../]
 []
-
-

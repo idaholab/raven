@@ -22,6 +22,7 @@ import functools
 import copy
 import scipy
 from scipy import interpolate, stats
+from scipy.spatial.distance import cdist
 import numpy as np
 import six
 from numpy import linalg
@@ -702,7 +703,7 @@ def convertSinCosToSinPhase(A, B):
     @ Out, p, float, phase shift of sine-only waveform
   """
   p = np.arctan2(B, A)
-  C = A / np.cos(p)
+  C = np.hypot(A, B)
 
   return C, p
 
@@ -1263,6 +1264,28 @@ def getBuiltinTypes(typ):
     _bTypes = {k:[t] for k, t in b.__dict__.items() if isinstance(t, type)}
   return _bTypes.get(typ,[])
 
+# the scalar types that np.sctypes had in numpy 1.26 (it was removed in numpy 2.0)
+_numpyScalarTypes = {
+  'int': [np.int8, np.int16, np.int32, np.int64],
+  'uint': [np.uint8, np.uint16, np.uint32, np.uint64],
+  'float': [np.float16, np.float32, np.float64],
+  'complex': [np.complex64, np.complex128],
+  'others': [bool, object, bytes, str, np.void],
+}
+
+def numpyLegacyStr(value):
+  """
+    Converts a value to a string like numpy < 2 did in RAVEN: numpy scalars are written with the print option
+    legacy='1.13' (RAVEN set it globally; in numpy 2 print options are per thread, so it does not reach the
+    threads that write code input files)
+    @ In, value, object, the value to convert
+    @ Out, numpyLegacyStr, str, the string
+  """
+  if isinstance(value, np.generic):
+    with np.printoptions(legacy='1.13'):
+      return str(value)
+  return str(value)
+
 def getNumpyTypes(typ):
   """
     Method to get a dictionary of numpy types
@@ -1270,11 +1293,87 @@ def getNumpyTypes(typ):
     @ Out, nTypes, list, the list of type instances
   """
   nTypes = []
-  if typ in np.sctypes:
-    nTypes = np.sctypes[typ]
+  # np.sctypes was removed in numpy 2.0; this is the same dictionary, written out
+  if typ in _numpyScalarTypes:
+    nTypes = list(_numpyScalarTypes[typ])
   else:
-    for t in np.sctypes['others']:
+    for t in _numpyScalarTypes['others']:
       if typ in t.__name__:
         nTypes.append(t)
 
   return nTypes
+
+def generationalDistanceP(a, b, p):
+  r"""
+    Modified Generational Distance Indicator: the p-averaged minimum (Euclidean) distance from
+    every individual in population A to its nearest neighbor in population B. The per-individual
+    nearest-neighbor distances are computed in a single vectorized pass (scales to large populations).
+    @ In, a, np.array, population A (rows are individuals)
+    @ In, b, np.array, population B (rows are individuals)
+    @ In, p, float, the averaging exponent
+    @ Out, generationalDistanceP, float, $\frac{1}{n_A} \Sigma_{i=1}^{n_A}min_{b \in B} dist(ai,B)$
+  """
+  minDist = cdist(np.atleast_2d(a), np.atleast_2d(b)).min(axis=1)
+  return (np.sum(minDist**p) / minDist.shape[0])**(1/p)
+
+def averageHausdorffDistanceP(a, b, p):
+  """
+    p-average Hausdorff Distance, used as a generation-convergence metric.
+    @ In, a, np.array, population A
+    @ In, b, np.array, population B
+    @ In, p, float, the averaging exponent applied to the nearest-neighbor (Euclidean) distances
+    @ Out, averageHausdorffDistanceP, float, average Hausdorff distance
+  """
+  return max(generationalDistanceP(a, b, p), generationalDistanceP(b, a, p))
+
+def generationalDistance(a, b):
+  r"""
+    Generational Distance Indicator: the maximum over individuals in A of the minimum (Euclidean)
+    distance from that individual to its nearest neighbor in B, computed in a single vectorized
+    pass (scales to large populations).
+    @ In, a, np.array, population A (rows are individuals)
+    @ In, b, np.array, population B (rows are individuals)
+    @ Out, generationalDistance, float, $\max_{i \in A}min_{b \in B} dist(ai,B)$
+  """
+  return cdist(np.atleast_2d(a), np.atleast_2d(b)).min(axis=1).max()
+
+def averageHausdorffDistance(a, b):
+  """
+    Hausdorff Distance, used as a generation-convergence metric.
+    @ In, a, np.array, population A
+    @ In, b, np.array, population B
+    @ Out, averageHausdorffDistance, float, Hausdorff distance
+  """
+  return max(generationalDistance(a, b), generationalDistance(b, a))
+
+def populationEnvelopeSize(a, b):
+  """
+    Hyper-diagonal of the bounding box (envelope) that contains both populations;
+    used to normalize the Hausdorff distance.
+    @ In, a, np.array, population A (rows are individuals)
+    @ In, b, np.array, population B (rows are individuals)
+    @ Out, populationEnvelopeSize, float, the envelope hyper-diagonal length
+  """
+  aLength = np.abs(np.amax(a, axis=0) -  np.amin(a, axis=0))
+  bLength = np.abs(np.amax(b, axis=0) -  np.amin(b, axis=0))
+  sides = np.amax(np.stack([aLength, bLength], axis=0), axis=0).tolist()
+  return hyperdiagonal(sides)
+
+def hausdorffDistanceSimilarityMeasure(a, b):
+  """
+    Hausdorff Distance Similarity Measure for generation convergence; returns a value in [0, 1]
+    where 1 indicates the two populations occupy the same region.
+    @ In, a, np.array, population A
+    @ In, b, np.array, population B
+    @ Out, hausdorffDistanceSimilarityMeasure, float, similarity measure
+  """
+  normFactor = populationEnvelopeSize(a, b)
+  ahd = averageHausdorffDistance(a, b)
+  if compareFloats(ahd, 0.0, 1e-14):
+    return 1.
+  if compareFloats(normFactor, 0.0, 1e-14):
+    # the envelope has a zero size (=> populations are
+    # composed by the same genes (all the same numbers
+    # => minimum == maximum within the population
+    return 1.
+  return  1. - ahd / normFactor
