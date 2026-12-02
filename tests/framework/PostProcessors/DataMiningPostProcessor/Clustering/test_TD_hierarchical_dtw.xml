@@ -33,7 +33,7 @@
         <SCIPYtype>cluster|Hierarchical</SCIPYtype>
         <method>single</method>
         <metric>euclidean</metric>
-        <level>2</level>
+        <level>300</level>
         <criterion>distance</criterion>
         <dendrogram>true</dendrogram>
         <truncationMode>lastp</truncationMode>
@@ -43,17 +43,13 @@
         <annotatedAbove>10</annotatedAbove>
       </KDD>
     </PostProcessor>
-    <PostProcessor name="filter0" subType="InterfacedPostProcessor">
-      <method>dataObjectLabelFilter</method>
-      <dataType>HistorySet</dataType>
-      <label>labels</label>
-      <clusterIDs>2</clusterIDs>
-    </PostProcessor>
-    <PostProcessor name="filter1" subType="InterfacedPostProcessor">
-      <method>dataObjectLabelFilter</method>
-      <dataType>HistorySet</dataType>
+    <PostProcessor name="filter0" subType="dataObjectLabelFilter">
       <label>labels</label>
       <clusterIDs>1</clusterIDs>
+    </PostProcessor>
+    <PostProcessor name="filter1" subType="dataObjectLabelFilter">
+      <label>labels</label>
+      <clusterIDs>0</clusterIDs>
     </PostProcessor>
   </Models>
 
