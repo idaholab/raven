@@ -1051,7 +1051,7 @@ class BasicStatistics(PostProcessorInterface):
             allSameWeight = False
         if allSameWeight:
           # all weights are the same, percentile can be calculated with xarray.DataSet
-          percentileSet = dataSet.quantile(percent,dim=self.sampleTag,interpolation=needed[metric]['interpolation'])
+          percentileSet = dataSet.quantile(percent,dim=self.sampleTag,method=needed[metric]['interpolation'])
           percentileSet = percentileSet.rename({'quantile': 'percent'})
         else:
           # probability weights are not all the same
@@ -1081,7 +1081,7 @@ class BasicStatistics(PostProcessorInterface):
         #dataSetWeighted = dataSet * relWeight
         #percentileSet = dataSet.where(dataSetWeighted==dataSetWeighted.quantile(percent,dim=self.sampleTag,interpolation='lower')).mean(self.sampleTag)
       else:
-        percentileSet = dataSet.quantile(percent,dim=self.sampleTag,interpolation=needed[metric]['interpolation'])
+        percentileSet = dataSet.quantile(percent,dim=self.sampleTag,method=needed[metric]['interpolation'])
         percentileSet = percentileSet.rename({'quantile':'percent'})
       calculations[metric] = percentileSet
 
