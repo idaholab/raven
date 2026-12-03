@@ -102,13 +102,12 @@ class DMDBase(SupervisedLearning):
         specifying input of cls.
     """
     specs = super().getInputSpecification()
-    specs.popSub('pivotParameter') # replaced by the DMD-specific one below
+    # same node as the base spec's (name, type, default); only the description is model-specific
+    specs.getSub('pivotParameter').description = r"""defines the pivot variable (e.g., time) that represents the
+                                                 independent monotonic variable"""
     specs.addSub(InputData.parameterInputFactory("light", contentType=InputTypes.BoolType,
                                                  descr=r"""Whether this instance should be light or not. A light instance uses
                                                  less memory since it caches a smaller number of resources.""", default=False))
-    specs.addSub(InputData.parameterInputFactory("pivotParameter", contentType=InputTypes.StringType,
-                                                 descr=r"""defines the pivot variable (e.g., time) that represents the
-                                                 independent monotonic variable""", default="time"))
     specs.addSub(InputData.parameterInputFactory("reductionMethod", contentType=InputTypes.makeEnumType("reductionMethod", "reductionMethodType",
                                                                                                         ["svd", "correlation_matrix", "randomized_svd"]),
                                                  descr=r"""the type of method used for the dimensionality reduction.Available are:

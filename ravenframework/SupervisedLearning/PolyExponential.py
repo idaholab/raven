@@ -83,10 +83,9 @@ class PolyExponential(SupervisedLearning):
       \item \xmlNode{coefficients}, XML node containing the exponential terms' coefficients for each realization
     \end{itemize}"""
 
-    spec.popSub('pivotParameter') # replaced by the PolyExponential-specific one below
-    spec.addSub(InputData.parameterInputFactory('pivotParameter',contentType=InputTypes.StringType,
-                                                descr=r"""defines the pivot variable (e.g., time) that represents the
-                                                independent monotonic variable""", default='time'))
+    # same node as the base spec's (name, type, default); only the description is model-specific
+    spec.getSub('pivotParameter').description = r"""defines the pivot variable (e.g., time) that represents the
+                                                independent monotonic variable"""
     spec.addSub(InputData.parameterInputFactory('numberExpTerms',contentType=InputTypes.IntegerType,
                                                 descr=r"""the number of exponential terms to be used ($N$ above)""", default=3))
     coeffRegressorEnumType = InputTypes.makeEnumType("coeffRegressor","coeffRegressorType",["poly","spline","nearest"])
