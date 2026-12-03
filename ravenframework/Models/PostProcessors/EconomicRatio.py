@@ -425,7 +425,7 @@ class EconomicRatio(BasicStatistics):
             allSameWeight = False
         if allSameWeight:
           # all weights are the same, calculate with xarray
-          VaRSet = -dataSet.quantile(threshold, dim=self.sampleTag, interpolation=needed[metric]['interpolation'])
+          VaRSet = -dataSet.quantile(threshold, dim=self.sampleTag, method=needed[metric]['interpolation'])
           VaRSet = VaRSet.rename({'quantile':'threshold'})
         else:
           # probability weights are not all the same
@@ -451,7 +451,7 @@ class EconomicRatio(BasicStatistics):
 
             VaRSet[target] = da
       else:
-        VaRSet = -dataSet.quantile(threshold, dim=self.sampleTag, interpolation=needed[metric]['interpolation'], percent=threshold)
+        VaRSet = -dataSet.quantile(threshold, dim=self.sampleTag, method=needed[metric]['interpolation'])
         VaRSet = VaRSet.rename({'quantile':'threshold'})
       # check if there are any negative VaR values
       targWarn = "" # targets that return negative VaR for warning
