@@ -134,8 +134,15 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     """
       Returns multi-objective GA runtime state merged with the base GA + RavenSampled state.
       Extends the single-objective base with the non-dominated-sorting bookkeeping
-      (ranks, crowding distances), the rank-1 archive (multiBest*), and the multi-objective
-      convergence metrics (ahdp/ahd/hdsm).
+      (ranks, crowding distances), the rank-1 archive (multiBest*), the multi-objective
+      convergence metrics (ahdp/ahd/hdsm), and the per-chromosome output cache
+      (_populationCache). The cache is what lets a surviving (non-re-evaluated) parent's
+      model outputs -- e.g. maxPinBU, LHGR_Fq -- be written to the SolutionExport each
+      generation; without restoring it, the first post-restart generation has no cached
+      outputs for any carried-over parent and the SolutionExport write fails with a
+      KeyError on whichever output variable is checked first. Dict keys are tuples, which
+      JSON cannot use as keys, so the cache is stored as a list of (key, entries) pairs;
+      _encodeCheckpointState/_decodeCheckpointState round-trip tuples natively.
       @ In, None
       @ Out, state, dict, serializable optimizer runtime state
     """
@@ -149,9 +156,11 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       'multiBestConstraintVals': getattr(self, 'multiBestConstraintVals', None),
       'multiBestRank':           getattr(self, 'multiBestRank', None),
       'multiBestCD':             getattr(self, 'multiBestCD', None),
+      'multiBestOutputs':        getattr(self, 'multiBestOutputs', None),
       'ahdp':                    getattr(self, 'ahdp', np.nan),
       'ahd':                     getattr(self, 'ahd', np.nan),
       'hdsm':                    getattr(self, 'hdsm', np.nan),
+      '_populationCache':        list((getattr(self, '_populationCache', None) or {}).items()),
     })
     return state
 
@@ -164,6 +173,8 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     GeneticAlgorithm._restoreCheckpointState(self, state)
     self.popRanks                = state.get('popRanks')
     self.popCrowdingDist         = state.get('popCrowdingDist')
+    self.multiBestOutputs        = state.get('multiBestOutputs')
+    self._populationCache        = dict(state.get('_populationCache', []))
     self.multiBestPoint          = state.get('multiBestPoint')
     self.multiBestFitVals        = state.get('multiBestFitVals')
     self.multiBestMinObjVals     = state.get('multiBestMinObjVals')
