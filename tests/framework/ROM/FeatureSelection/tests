@@ -25,7 +25,7 @@
   [./DMDcRFEScoringOnlyOutput]
     type  = 'RavenFramework'
     input = 'dmdc_rfe_scoring_only_output.xml'
-    output = 'data/ReducedSpaceDMDcROM'
+    output = 'data/ReducedSpaceDMDcROMScoringOnlyOutput'
     [./xml_data]
       type = XML
       output = 'data/dmdc_stats_rfe_score_only_output.xml'
