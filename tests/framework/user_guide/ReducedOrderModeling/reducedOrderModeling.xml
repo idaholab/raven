@@ -256,9 +256,9 @@
         <gridSpace>2 1</gridSpace>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|r</z>
+          <x>samplesGP|Input|v0</x>
+          <y>samplesGP|Input|angle</y>
+          <z>samplesGP|Output|r</z>
           <c>blue</c>
           <gridLocation>
             <x>0</x>
@@ -270,9 +270,9 @@
         </plot>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|t</z>
+          <x>samplesGP|Input|v0</x>
+          <y>samplesGP|Input|angle</y>
+          <z>samplesGP|Output|t</z>
           <c>orange</c>
           <gridLocation>
             <x>1</x>
@@ -295,9 +295,9 @@
         <gridSpace>2 1</gridSpace>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|r</z>
+          <x>samplesSVM|Input|v0</x>
+          <y>samplesSVM|Input|angle</y>
+          <z>samplesSVM|Output|r</z>
           <c>blue</c>
           <gridLocation>
             <x>0</x>
@@ -309,9 +309,9 @@
         </plot>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|t</z>
+          <x>samplesSVM|Input|v0</x>
+          <y>samplesSVM|Input|angle</y>
+          <z>samplesSVM|Output|t</z>
           <c>orange</c>
           <gridLocation>
             <x>1</x>
@@ -334,9 +334,9 @@
         <gridSpace>2 1</gridSpace>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|r</z>
+          <x>samplesInverse|Input|v0</x>
+          <y>samplesInverse|Input|angle</y>
+          <z>samplesInverse|Output|r</z>
           <c>blue</c>
           <gridLocation>
             <x>0</x>
@@ -348,9 +348,9 @@
         </plot>
         <plot>
           <type>scatter</type>
-          <x>samples|Input|v0</x>
-          <y>samples|Input|angle</y>
-          <z>samples|Output|t</z>
+          <x>samplesInverse|Input|v0</x>
+          <y>samplesInverse|Input|angle</y>
+          <z>samplesInverse|Output|t</z>
           <c>orange</c>
           <gridLocation>
             <x>1</x>
