@@ -84,10 +84,8 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       self.multiBestCD, np.ndarray or None, crowding distances of the retained best points.
       self.multiBestOutputs, dict or None, cached non-decision/non-objective outputs for the best points.
       self._populationCache, dict, maps a chromosome key (tuple) to a LIST (queue) of that
-        chromosome's evaluated-output dicts, one per individual sharing that chromosome in the
-        current population; preserves full evaluation data for survivors across generations,
-        and keeps distinct individuals' independently-stochastic outputs from colliding when
-        they happen to share decision-variable values (see _cacheEvaluations).
+        chromosome's evaluated-output dicts -- one per individual sharing that chromosome, so
+        duplicate chromosomes don't collide (see _cacheEvaluations).
     @ Out, None.
     """
     super().__init__()
@@ -415,14 +413,8 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
   def _cacheEvaluations(self, dataset):
     """
       Store raw evaluation outputs so survivors keep full data across generations. Appends to a
-      per-chromosome QUEUE (list) rather than overwriting a single dict entry: when two or more
-      individuals in the same offspring batch happen to share an identical chromosome (common
-      once a GA search has converged, or a design variable's resolution is coarse relative to the
-      search range), each is a genuinely distinct evaluation with its own stochastic model outputs
-      (e.g. independent OpenMC Monte Carlo noise), even though their decision variables tie. A
-      single overwritten entry would silently hand every later individual sharing that chromosome
-      the LAST evaluation's outputs instead of its own, corrupting every non-chromosome,
-      non-objective response column in the solution export for every individual but the last.
+      per-chromosome QUEUE rather than overwriting one dict entry, so individuals that share an
+      identical chromosome but have distinct stochastic outputs don't collide on the last one cached.
       @ In, dataset, xr.Dataset, collection of evaluated chromosomes for this batch
       @ Out, None
     """
@@ -444,14 +436,10 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
 
   def _prunePopulationCache(self):
     """
-      Keep only the cached outputs actually needed by the current population. Survivors are drawn
-      from the current population and the new offspring (cached right after this call), and the
-      Pareto archive keeps its own copy of its members' outputs, so any entry beyond what the
-      current population holds per chromosome is no longer needed; without pruning the cache grows
-      with every evaluated chromosome of the run. When a chromosome occurs multiple times in the
-      current population (see _cacheEvaluations), this keeps up to that many queued entries for it
-      -- trimming only the EXCESS beyond what is needed, never collapsing distinct individuals'
-      queued entries down to one.
+      Keep only the cached outputs actually needed by the current population; without pruning the
+      cache grows with every evaluated chromosome of the run. Keeps up to as many queued entries
+      per chromosome key as that chromosome occurs in the current population, trimming only the
+      excess rather than collapsing duplicates to one.
       @ In, None
       @ Out, None
     """
@@ -469,13 +457,8 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
   def _retrieveCachedOutputs(self, geneValues, dataset=None):
     """
       Fetch cached outputs for the given chromosome, optionally falling back to a dataset search.
-      Each call CLAIMS (pops) one queued entry for this chromosome's key, so that when several
-      individuals share a chromosome, each caller (one per individual, in a fixed, repeatable
-      population order -- see _resolveNewGeneration/_collectOutputsForPopulation) receives a
-      distinct evaluation rather than all of them reading back the same one. Callers must consume
-      entries for all individuals sharing a chromosome within one pass before any entry is
-      re-queued (e.g. by a later call to _cacheEvaluations for a new generation), matching how
-      _prunePopulationCache -> _cacheEvaluations -> this method are invoked once per generation.
+      Claims (pops) one queued entry per call when multiple are queued, so individuals sharing a
+      chromosome each get a distinct evaluation instead of all reading back the same one.
       @ In, geneValues, dict, decision-variable values identifying the chromosome
       @ In, dataset, xr.Dataset or None, optional search space for fallback matching
       @ Out, outputs, dict, cached outputs (may be empty)
@@ -498,11 +481,8 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
             break
     if not queue:
       return {}
-    # Peek rather than pop when only one entry remains for this chromosome: a carried-over
-    # parent (unchanged across generations, never re-evaluated) is looked up repeatedly across
-    # many generations and must keep returning its own single entry each time, not exhaust it
-    # after the first lookup. Only pop when multiple distinct queued evaluations are competing
-    # for this key, so each gets handed out once per pass.
+    # Peek (don't pop) when only one entry remains, so a carried-over parent looked up across
+    # many generations keeps returning its own entry instead of being exhausted after one call.
     cached = queue.pop(0) if len(queue) > 1 else queue[0]
     return {var: (val.copy() if isinstance(val, np.ndarray) else val) for var, val in cached.items()}
 

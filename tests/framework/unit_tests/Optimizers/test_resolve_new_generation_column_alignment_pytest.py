@@ -13,22 +13,9 @@
 # limitations under the License.
 """
   Regression test for a solution-export column-misalignment defect in
-  GeneticAlgorithm._resolveNewGeneration.
-
-  Survivor selection (e.g. survivorSelectors.fitnessBased) merges the previous
-  population with this generation's offspring and RE-SORTS the merged pool by
-  fitness, so a survivor at row i of self.population is generally a different
-  individual than row i of this generation's raw offspring batch (rlz).
-  _resolveNewGeneration exported each solution-export row by overwriting only
-  the sampled decision variables (and objective/fitness/age/constraints) with
-  the survivor at row i, while every other output column (anything NOT in
-  toBeSampled, e.g. a model response like FDeltaH/maxPinBU in a PRLO-style
-  problem) was still read from rlz at that SAME row i -- i.e. from a different,
-  unrelated individual. The fix re-locates, for each survivor, the matching row
-  in rlz by comparing gene vectors, so every exported column for one row comes
-  from one individual.
-
-  @author: see PR description
+  GeneticAlgorithm._resolveNewGeneration: survivor selection re-sorts the population relative
+  to the raw offspring batch (rlz), so output columns read from rlz at row i used to come from
+  an unrelated individual. The fix matches each survivor to its own row in rlz by gene vector.
 """
 import numpy as np
 import xarray as xr
@@ -142,6 +129,40 @@ def test_carried_over_parent_falls_back_to_its_own_row_index():
   assert len(exported) == 1
   assert exported[0]['x'] == 5.0
   assert exported[0]['obj'] == -5.0
+
+
+def test_duplicate_chromosome_survivors_each_get_their_own_rlz_row():
+  """
+    Two survivors share an identical chromosome (x=1.0, y=1.0), matching two distinct rows in
+    rlz with that same gene vector but different responses. Each survivor must claim a
+    different rlz row, not both collapse onto the first match.
+  """
+  ga, exported = _makeGA()
+
+  rlz = xr.Dataset({
+    'x': xr.DataArray([1.0, 1.0, 3.0], dims=['RAVEN_sample_ID']),
+    'y': xr.DataArray([1.0, 1.0, 3.0], dims=['RAVEN_sample_ID']),
+    'obj': xr.DataArray([-1.0, -1.5, -3.0], dims=['RAVEN_sample_ID']),
+    'response': xr.DataArray([100.0, 150.0, 300.0], dims=['RAVEN_sample_ID']),
+  })
+
+  ga.population = xr.DataArray(
+    np.array([[1.0, 1.0], [1.0, 1.0], [3.0, 3.0]], dtype=float),
+    dims=['chromosome', 'Gene'],
+    coords={'chromosome': [0, 1, 2], 'Gene': ['x', 'y']},
+  )
+  ga.popMinObjVals = [-1.0, -1.5, -3.0]
+  ga.popFitVals = xr.Dataset({'obj': xr.DataArray([0.1, 0.15, 0.3], dims=['chromosome'])})
+  ga.popAges = [0, 0, 0]
+
+  ga._resolveNewGeneration(0, rlz, {'step': 1}, None, None, None, None)
+
+  assert len(exported) == 3
+  duplicateResponses = {row['response'] for row in exported if round(row['x']) == 1}
+  assert duplicateResponses == {100.0, 150.0}, (
+      f'duplicate-chromosome survivors should claim distinct rlz rows, got {duplicateResponses}')
+  uniqueRow = next(row for row in exported if round(row['x']) == 3)
+  assert uniqueRow['response'] == 300.0
 
 
 if __name__ == '__main__':
