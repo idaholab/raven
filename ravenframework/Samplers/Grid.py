@@ -60,12 +60,7 @@ class Grid(Sampler):
     # old outer distribution input
     oldSubOutDist =  inputSpecification.popSub("Distribution")
     newOuterDistributionInput = InputData.parameterInputFactory("Distribution", baseNode=oldSubOutDist)
-    # old variable input
-    oldSub = inputSpecification.popSub("variable")
-    newVariableInput = InputData.parameterInputFactory("variable", baseNode=oldSub)
-    # update variable input with new grid input
-    newVariableInput.addSub(gridInput)
-    inputSpecification.addSub(newVariableInput)
+    # <variable> already has a <grid> from the Sampler base spec
     # update outer distribution input with new grid input
     newOuterDistributionInput.addSub(gridInput)
     inputSpecification.addSub(newOuterDistributionInput)

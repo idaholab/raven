@@ -101,9 +101,9 @@ class ARMA(SupervisedLearning):
                         In order to use this Reduced Order Model, the \xmlNode{ROM} attribute
                         \xmlAttr{subType} needs to be \xmlString{ARMA}.
                         """
-    specs.addSub(InputData.parameterInputFactory("pivotParameter", contentType=InputTypes.StringType,
-                                                 descr=r"""defines the pivot variable (e.g., time) that is non-decreasing in
-                                                 the input HistorySet.""", default='time'))
+    # same node as the base spec's (name, type, default); only the description is model-specific
+    specs.getSub('pivotParameter').description = r"""defines the pivot variable (e.g., time) that is non-decreasing in
+                                                 the input HistorySet."""
     specs.addSub(InputData.parameterInputFactory("correlate", contentType=InputTypes.StringListType,
                                                  descr=r"""indicates the listed variables
                                                    should be considered as influencing each other, and trained together instead of independently.  This node

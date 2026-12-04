@@ -21,12 +21,14 @@ This a library for defining the data used and for reading it in.
 import re
 import traceback
 import os
+import warnings
 from collections import OrderedDict
 from enum import Enum
 import xml.etree.ElementTree as ET
 from . import InputTypes
 import textwrap
 from ravenframework.utils import xmlUtils
+from ravenframework import MessageHandler
 
 class Quantity(Enum):
   """
@@ -299,18 +301,25 @@ class ParameterInput(object):
     """
     cls.subs[sub] = None
     subsSet = cls._subDict.get(sub.getName(), set())
-    if __debug__:
-      if (len(subsSet) == 1 and next(iter(subsSet))._checkCanRead is None) or \
-        (len(subsSet) > 0 and sub._checkCanRead is not None):
-        print("INPUT SPEC ERROR adding checked and unchecked to", sub.getName()," in ",
-                 cls.getName()+" len "+str(len(subsSet)))
+    # Several subs may share a name only if each one has a check (see addCheckedParams) that
+    # picks which of them reads a given node. If any of them has no check, parseNode cannot tell
+    # them apart and uses whichever it meets last, so warn the developer about the duplicate.
+    # Adding back the same sub (e.g. after changing it via getSub) is not a duplicate.
+    others = subsSet - {sub}
+    if __debug__ and others and \
+        (sub._checkCanRead is None or any(other._checkCanRead is None for other in others)):
+      warnings.warn(f'InputData: "{cls.getName()}" already has a sub named "{sub.getName()}"; '
+                    'subs that share a name need distinct checks (see addCheckedParams), otherwise '
+                    'only one of them is used when parsing', stacklevel=2)
     subsSet.add(sub)
     cls._subDict[sub.getName()] = subsSet
     if cls.subOrder is not None:
       cls.subOrder.append((sub, quantity))
     elif quantity != Quantity.zero_to_infinity:
-      print("ERROR only zero to infinity is supported if Order==False ",
-           sub.getName()," in ",cls.getName())
+      # known limitation, not a spec error: only ordered nodes record quantities (see subOrder)
+      MessageHandler.getHandler().message('InputData', f'quantity {quantity.name} for "{sub.getName()}" '
+                                          f'in "{cls.getName()}" is not enforced because the node is not ordered',
+                                          'DEBUG', 'debug')
 
   @classmethod
   def addSubSimple(cls, name, contentType, quantity=Quantity.zero_to_infinity):
@@ -639,9 +648,6 @@ class ParameterInput(object):
           definedDict[sub.getName()] = sub
           sub.generateXSD(xsdNode, definedDict)
         elif definedDict[sub.getName()] != sub:
-          print('DEBUGG defined:')
-          import pprint
-          pprint.pprint(definedDict)
           print("ERROR: multiple definitions ",sub.getName())
     else:
       if cls.contentType is  None:

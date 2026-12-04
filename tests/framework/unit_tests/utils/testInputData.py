@@ -68,6 +68,63 @@ else:
   print('InputData Arbitrary Custom XML 1 did not match!')
   results['fail'] += 1
 
+####################################
+# Test duplicate-sub warnings in addSub
+#
+import warnings
+def countDupWarnings(build):
+  """
+    Counts the InputData duplicate-sub warnings raised while running build
+    @ In, build, callable, builds a spec
+    @ Out, count, int, number of duplicate-sub warnings
+  """
+  with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter('always')
+    build()
+  return sum('already has a sub named' in str(w.message) for w in caught)
+
+def addSameTwice():
+  """
+    Adds the same sub twice, as done after modifying a sub found with getSub
+    @ In, None
+    @ Out, None
+  """
+  parent = InputData.parameterInputFactory('parent')
+  child = InputData.parameterInputFactory('child')
+  parent.addSub(child)
+  parent.addSub(child)
+
+def addTwoUnchecked():
+  """
+    Adds two different unchecked subs with the same name
+    @ In, None
+    @ Out, None
+  """
+  parent = InputData.parameterInputFactory('parent')
+  parent.addSub(InputData.parameterInputFactory('child'))
+  parent.addSub(InputData.parameterInputFactory('child'))
+
+def addTwoChecked():
+  """
+    Adds two different checked subs with the same name
+    @ In, None
+    @ Out, None
+  """
+  parent = InputData.parameterInputFactory('parent')
+  for kind in ['a', 'b']:
+    child = InputData.parameterInputFactory('child')
+    child.addParam('kind')
+    child.addCheckedParams({'kind': kind})
+    parent.addSub(child)
+
+for build, expected in [(addSameTwice, 0), (addTwoUnchecked, 1), (addTwoChecked, 0)]:
+  found = countDupWarnings(build)
+  if found == expected:
+    results['pass'] += 1
+  else:
+    print(f'InputData duplicate sub warning for {build.__name__}: expected {expected}, got {found}')
+    results['fail'] += 1
+
 
 ####################################
 # load libraries for all of RAVEN
