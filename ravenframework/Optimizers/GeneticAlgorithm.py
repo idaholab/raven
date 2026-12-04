@@ -1321,17 +1321,55 @@ class GeneticAlgorithm(RavenSampled):
 
     if self._writeSteps == 'every':
       self.raiseADebug("### rlz.sizes['RAVEN_sample_ID'] = {}".format(rlz.sizes['RAVEN_sample_ID']))
+      # Map each offspring's gene vector to its rlz row, so survivor selection's merge-and-resort
+      # (e.g. fitnessBased) doesn't leave output columns read from an unrelated row i.
+      offspringGeneVars = [v for v in self.toBeSampled if v in rlz.data_vars]
+      offspringGeneMatrix = None
+      if offspringGeneVars:
+        offspringGeneMatrix = np.column_stack(
+          [np.atleast_1d(rlz[var].data).astype(float) for var in offspringGeneVars])
+
+      claimedRlzRows = set()
+
+      def _findRlzRowForChromosome(geneValues):
+        """
+          Find geneValues' matching row in rlz, claiming it so a later survivor with an
+          identical chromosome (duplicate gene vector) is matched to a different row instead
+          of colliding on the same one. Returns None if no unclaimed match exists (e.g. a
+          carried-over parent not present in this generation's offspring batch, or more
+          survivors share this chromosome than rlz has matching rows for it).
+          @ In, geneValues, dict, {variable name: value} for the individual being matched
+          @ Out, rowIdx, int or None, matching row index into rlz, or None if no match exists
+        """
+        if offspringGeneMatrix is None:
+          return None
+        target = np.asarray([geneValues[var] for var in offspringGeneVars], dtype=float)
+        matches = np.where(np.all(np.isclose(offspringGeneMatrix, target[np.newaxis, :],
+                                              rtol=1e-9, atol=1e-12), axis=1))[0]
+        for rowIdx in matches:
+          if rowIdx not in claimedRlzRows:
+            claimedRlzRows.add(rowIdx)
+            return int(rowIdx)
+        return None
+
       for i in range(rlz.sizes['RAVEN_sample_ID']):
         varList = self._solutionExport.getVars('input') + self._solutionExport.getVars('output') + list(self.toBeSampled.keys())
-        rlzDict = dict((var,np.atleast_1d(rlz[var].data)[i]) for var in set(varList) if var in rlz.data_vars)
         # Override sampled variables with the actual survivor values
-        if hasattr(self, 'population') and self.population is not None:
+        survGenes = {}
+        if hasattr(self, 'population') and self.population is not None and i < self.population.sizes.get('chromosome', 0):
           survInputs = self.population.isel(chromosome=i)
           for var in self.toBeSampled.keys():
             if 'Gene' in survInputs.coords:
-              rlzDict[var] = float(survInputs.sel(Gene=var).item())
+              survGenes[var] = float(survInputs.sel(Gene=var).item())
             else:
-              rlzDict[var] = float(survInputs.loc[var].item())
+              survGenes[var] = float(survInputs.loc[var].item())
+        # Source output columns from the same individual as the chromosome above (see
+        # _findRlzRowForChromosome); fall back to row i only for a carried-over parent.
+        sourceIdx = _findRlzRowForChromosome(survGenes) if survGenes else i
+        if sourceIdx is None:
+          sourceIdx = i
+        rlzDict = dict((var, np.atleast_1d(rlz[var].data)[sourceIdx]) for var in set(varList) if var in rlz.data_vars)
+        rlzDict.update(survGenes)
         # Override objective values with survivor objectives
         survivorObjs = np.asarray(self.popMinObjVals)
         if survivorObjs.ndim == 0:
@@ -1341,19 +1379,21 @@ class GeneticAlgorithm(RavenSampled):
         else:
           for j, objName in enumerate(self._objectiveVar):
             rlzDict[objName] = float(survivorObjs[j, i]) if survivorObjs.shape[1] > i else rlzDict.get(objName)
-        # Survivor fitness (single objective has a single fitness value)
+        # Survivor fitness. popFitVals/popAges can be shorter than this generation's offspring batch.
         fitnessNames = list(self.popFitVals.keys()) if isinstance(self.popFitVals, xr.Dataset) else []
-        if fitnessNames:
+        if fitnessNames and i < self.popFitVals[fitnessNames[0]].data.shape[0]:
           rlzDict['fitness'] = float(self.popFitVals[fitnessNames[0]].data[i])
         elif isinstance(self.popFitVals, dict):
           firstKey = next(iter(self.popFitVals))
-          rlzDict['fitness'] = float(self.popFitVals[firstKey].data[i])
+          if i < len(self.popFitVals[firstKey].data):
+            rlzDict['fitness'] = float(self.popFitVals[firstKey].data[i])
         # Track survivor age and batchId if available
-        if self.popAges is not None:
+        if self.popAges is not None and i < len(self.popAges):
           rlzDict['age'] = self.popAges[i]
         rlzDict['batchId'] = self.batchId
-        # Constraints
-        if hasattr(constraintVals, 'coords') and 'Constraint' in constraintVals.coords:
+        # Constraints. Same shrunk-population guard: constraintVals can be shorter than rlz.
+        if (hasattr(constraintVals, 'coords') and 'Constraint' in constraintVals.coords
+            and i < constraintVals.data.shape[0]):
           for ind, consName in enumerate(constraintVals['Constraint'].values):
             rlzDict['ConstraintEvaluation_'+consName] = constraintVals.data[i,ind]
         self._updateSolutionExport(traj, rlzDict, acceptable, None)
