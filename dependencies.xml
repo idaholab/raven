@@ -136,6 +136,7 @@ limit our library choices.
     <nomkl>remove</nomkl>
     <liblapack>remove</liblapack>
     <libstdcxx-ng>remove</libstdcxx-ng>
+    <libcxx>remove</libcxx>
   </alternate>
   <alternate name="none">
     <hdf5>remove</hdf5>
@@ -144,5 +145,6 @@ limit our library choices.
     <python>remove</python>
     <nomkl>remove</nomkl>
     <libstdcxx-ng>remove</libstdcxx-ng>
+    <libcxx>remove</libcxx>
   </alternate>
 </dependencies>
