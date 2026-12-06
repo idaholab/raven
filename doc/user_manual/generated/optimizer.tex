@@ -83,6 +83,17 @@ without \xmlNode{fitness}. A file with such a note is reported as needing a manu
 code is the number of files that failed or need one. With \texttt{-{}-check} it only reports, without
 writing.
 
+To run an old input without converting the file first, start RAVEN with the \texttt{convertOldInputs}
+option:
+\begin{lstlisting}[language=bash]
+raven_framework convertOldInputs input.xml
+\end{lstlisting}
+RAVEN then makes the same conversion before it reads the input, prints the same notes, and runs the
+result. \texttt{input.xml} itself is not changed: the converted input is written next to it as
+\texttt{input.converted.xml}, so the input that actually ran can be kept, checked and reused. An input
+with nothing to convert is run as it is. The option is off by default, so an old input still stops with
+the error above unless it is given; it does not change the selection settings the notes point out.
+
 
 \subsection{GradientDescent}
   The \xmlNode{GradientDescent} optimizer represents an a la carte option

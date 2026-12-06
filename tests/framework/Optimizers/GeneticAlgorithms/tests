@@ -955,6 +955,19 @@
     [../]
   [../]
 
+  [./NSGA-II_MinwoRepFeasibleFirstLegacySyntax]
+    # the pre-refactor deck (two-objective <GeneticAlgorithm>), run with convertOldInputs; it must
+    # reproduce the gold of NSGA-II_MinwoRepFeasibleFirst exactly
+    type = 'RavenFramework'
+    input = 'discrete/constrained/MinwoRepMultiObjectiveFeasibleFirstLegacySyntax.xml'
+    convert_old_inputs = True
+    [./csv]
+      type = UnorderedCSV
+      output = 'discrete/constrained/MultiwoReplacementFeasibleFirstLegacySyntax/opt_export_0.csv'
+      rel_err = 0.001
+    [../]
+  [../]
+
   [./NSGA-II_MinwoRepFeasibleFirstCustomSampler]
     type = 'RavenFramework'
     input = 'discrete/constrained/MinwoRepMultiObjectiveFeasibleFirst_CustomSampler.xml'

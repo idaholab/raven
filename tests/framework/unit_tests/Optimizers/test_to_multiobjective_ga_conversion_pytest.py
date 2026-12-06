@@ -17,6 +17,10 @@
   <MultiObjectiveGeneticAlgorithm type="NSGA-II">, only the changed tags are edited (formatting and
   comments are kept byte for byte), and settings NSGA-II rejects or ignores are reported.
 
+  The conversion code lives in ravenframework/utils/gaInputConversion.py; the script is a thin wrapper.
+  Most tests go through the script (so it keeps working); the convertInputFile tests use the module
+  directly, as RAVEN's convertOldInputs option does.
+
   @author: Mohammad Abdo (@Jimmy-INL)
 """
 import os
@@ -28,6 +32,8 @@ import pytest
 RAVEN = os.path.abspath(os.path.join(os.path.dirname(__file__), *[os.pardir] * 4))
 sys.path.insert(0, os.path.join(RAVEN, 'scripts', 'conversionScripts'))
 import toMultiObjectiveGA as converter
+sys.path.insert(0, os.path.join(RAVEN, 'ravenframework', 'utils'))
+import gaInputConversion
 
 OLD_MULTI = """<?xml version="1.0" ?>
 <Simulation verbosity="debug">
@@ -207,6 +213,45 @@ def testRealMultiObjectiveDeckRoundTrip():
   old = old.replace(' type="NSGA-II"', '', 1)
   newText, names, _ = converter.convertText(old)
   assert names and newText == current
+
+
+def testScriptUsesThePackageModule():
+  """The script and RAVEN's convertOldInputs option run the same conversion code."""
+  assert converter.convertText is gaInputConversion.convertText
+  assert converter.main is gaInputConversion.main
+
+
+def testConvertedFileName():
+  assert gaInputConversion.convertedFileName('/a/b/deck.xml') == '/a/b/deck.converted.xml'
+  assert gaInputConversion.convertedFileName('/a/b/deck.XML') == '/a/b/deck.converted.xml'
+  assert gaInputConversion.convertedFileName('/a/b/deck') == '/a/b/deck.converted.xml'
+
+
+def testConvertInputFileLeavesInputUnchangedAndWritesCopy(tmp_path):
+  """convertOldInputs: the input file keeps its bytes; the converted copy sits next to it."""
+  deck = tmp_path / 'deck.xml'
+  deck.write_bytes(OLD_MULTI.encode('utf-8'))
+  runName, converted, notes = gaInputConversion.convertInputFile(str(deck))
+  assert deck.read_bytes() == OLD_MULTI.encode('utf-8')
+  assert runName == str(tmp_path / 'deck.converted.xml')
+  assert converted == ['GAopt']
+  assert notes  # the same review notes as the script (rouletteWheel, fitnessBased, fitness)
+  expected, _, _ = gaInputConversion.convertText(OLD_MULTI)
+  assert open(runName, encoding='utf-8', newline='').read() == expected
+  assert not (tmp_path / 'deck.xml.bak').exists()  # unlike the script, no in-place edit, so no .bak
+
+
+def testConvertInputFileWithNothingToConvertRunsTheInput(tmp_path):
+  """A current input is run as it is, and no copy is written."""
+  deck = tmp_path / 'current.xml'
+  current = OLD_MULTI.replace("<GeneticAlgorithm name='GAopt'>", "<MultiObjectiveGeneticAlgorithm name='GAopt' type=\"NSGA-II\">", 1) \
+                     .replace('</GeneticAlgorithm>\n    <GeneticAlgorithm name="single">',
+                              '</MultiObjectiveGeneticAlgorithm>\n    <GeneticAlgorithm name="single">', 1) \
+                     .replace('type="GeneticAlgorithm" >GAopt', 'type="MultiObjectiveGeneticAlgorithm" >GAopt', 1)
+  deck.write_text(current)
+  runName, converted, _ = gaInputConversion.convertInputFile(str(deck))
+  assert runName == str(deck) and converted == []
+  assert not (tmp_path / 'current.converted.xml').exists()
 
 
 if __name__ == '__main__':
