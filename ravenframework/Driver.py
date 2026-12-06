@@ -25,6 +25,29 @@ import sys
 from .CustomDrivers import DriverUtils as dutils
 from .utils import TreeStructure as TS
 
+def convertOldInput(inputFile):
+  """
+    convertOldInputs option: upgrade an input written for an earlier RAVEN without changing the
+    file itself. When something converts, the converted copy is written next to the input and run;
+    the same notes as scripts/conversionScripts/toMultiObjectiveGA.py are printed for review.
+    @ In, inputFile, str, path of the input file given on the command line
+    @ Out, runFile, str, path of the file to run (the converted copy, or inputFile if unchanged)
+  """
+  from .utils import gaInputConversion
+  try:
+    runFile, converted, notes = gaInputConversion.convertInputFile(inputFile)
+  except (OSError, UnicodeDecodeError, ValueError, gaInputConversion.ET.ParseError) as e:
+    print(f'\nconvertOldInputs: could not convert {inputFile}: {e}\n')
+    sys.exit(1)
+  for note in notes:
+    print(f'convertOldInputs: REVIEW {inputFile}: {note}')
+  if converted:
+    print(f'convertOldInputs: converted {", ".join(converted)} to '
+          f'MultiObjectiveGeneticAlgorithm type="NSGA-II"; {inputFile} is unchanged, running {runFile}\n')
+  else:
+    print(f'convertOldInputs: nothing to convert in {inputFile}\n')
+  return runFile
+
 def wheelMain():
   """
     This is the main called from the raven framework wheel
@@ -49,6 +72,7 @@ def main(checkLibraries):
 
   verbosity = 'all'
   interfaceCheck = False
+  convertOldInputs = False
   interactive = Interaction.No
   workingDir = os.getcwd()
 
@@ -64,6 +88,9 @@ def main(checkLibraries):
       itemsToRemove.append(item)
     elif item.lower() == 'interfacecheck':
       interfaceCheck = True
+      itemsToRemove.append(item)
+    elif item.lower() == 'convertoldinputs':
+      convertOldInputs = True
       itemsToRemove.append(item)
     elif item.lower() == 'interactive':
       if __QtAvailable:
@@ -116,6 +143,9 @@ def main(checkLibraries):
   for i in range(len(inputFiles)):
     if not os.path.isabs(inputFiles[i]):
       inputFiles[i] = os.path.join(workingDir,inputFiles[i])
+
+  if convertOldInputs:
+    inputFiles = [convertOldInput(inputFile) for inputFile in inputFiles]
 
   simulation.setInputFiles(inputFiles)
   #Parse the input

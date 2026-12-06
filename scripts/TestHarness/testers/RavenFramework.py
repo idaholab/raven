@@ -85,6 +85,9 @@ class RavenFramework(Tester):
     params.add_param('skip_if_env', '', 'Skip test if this environmental variable is defined')
     params.add_param('test_interface_only', False,
                      'Test the interface only (without running the driven code')
+    params.add_param('convert_old_inputs', False,
+                     'if true, run RAVEN with convertOldInputs (upgrade an input written for an '+
+                     'earlier RAVEN and run the converted copy)')
     params.add_param('check_absolute_value', False,
                      'if true the values are compared to the tolerance '+
                      'directectly, instead of relatively.')
@@ -110,6 +113,9 @@ class RavenFramework(Tester):
     flags = []
     if self.specs['test_interface_only']:
       flags.append('interfaceCheck')
+
+    if self.specs['convert_old_inputs']:
+      flags.append('convertOldInputs')
 
     if self.specs['interactive']:
       flags.append('interactiveCheck')

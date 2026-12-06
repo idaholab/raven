@@ -636,7 +636,9 @@ class GeneticAlgorithm(RavenSampled):
                         f'({", ".join(self._objectiveVar)}), but <GeneticAlgorithm> is single-objective. Use '
                         '<MultiObjectiveGeneticAlgorithm type="NSGA-II"> instead (and type="MultiObjectiveGeneticAlgorithm" '
                         'in the <Optimizer> node of <Steps>). To convert existing inputs run: '
-                        'python scripts/conversionScripts/toMultiObjectiveGA.py <input.xml>')
+                        'python scripts/conversionScripts/toMultiObjectiveGA.py <input.xml>, or run RAVEN with '
+                        'the convertOldInputs option (raven_framework convertOldInputs <input.xml>), which runs '
+                        'a converted copy and leaves <input.xml> unchanged.')
     ####################################################################################
     # GAparams                                                                         #
     ####################################################################################
