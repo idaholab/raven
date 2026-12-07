@@ -53,7 +53,7 @@ def test_age_based_replaces_oldest_individuals():
                                 coords={'chromosome': np.arange(3), 'Constraint': ['c1']})
   offspringConstraints = xr.DataArray(np.array([[-9.0]]), dims=['chromosome', 'Constraint'],
                                       coords={'chromosome': [0], 'Constraint': ['c1']})
-  new_pop, new_fit, new_age, new_obj, new_cons = survivorSelectors.ageBased(
+  new_pop, new_fit, new_age, new_obj, new_cons, new_row_idx = survivorSelectors.ageBased(
     offspring,
     age=age,
     variables=variables,
@@ -72,6 +72,8 @@ def test_age_based_replaces_oldest_individuals():
   # objectives and constraints follow their individuals, not their old positions
   np.testing.assert_allclose(new_obj, [11.0, 31.0, 0.5])
   np.testing.assert_allclose(new_cons.values[:, 0], [-1.0, -3.0, -9.0])
+  # carried-over parents have no rlz row this generation; the lone offspring is rlz row 0
+  assert new_row_idx == [None, None, 0]
 
 
 def test_age_based_unconstrained_returns_no_constraints():
@@ -82,7 +84,7 @@ def test_age_based_unconstrained_returns_no_constraints():
     'x1': xr.DataArray([7.0], dims=['chromosome'], coords={'chromosome': [0]}),
     'obj': xr.DataArray([7.0], dims=['chromosome'], coords={'chromosome': [0]}),
   })
-  *_, new_obj, new_cons = survivorSelectors.ageBased(
+  *_, new_obj, new_cons, _ = survivorSelectors.ageBased(
     offspring, age=[0, 1], variables=variables, popFitVals=_dataset_from([1.0, 2.0], 'obj'),
     offspringFitVals=_dataset_from([3.0], 'obj'), population=population, objVar='obj', popMinObjVals=[1.0, 2.0])
   assert new_cons is None
@@ -107,7 +109,7 @@ def test_fitness_based_keeps_best_individuals():
   )
   offspring_fitness = _dataset_from([2.5, 7.5], 'obj')
   popMinObjVals = [1.0, 6.0, 2.0]
-  new_pop, new_fit, new_age, new_obj, new_cons = survivorSelectors.fitnessBased(
+  new_pop, new_fit, new_age, new_obj, new_cons, new_row_idx = survivorSelectors.fitnessBased(
     offspring,
     age=age,
     variables=variables,
@@ -124,6 +126,8 @@ def test_fitness_based_keeps_best_individuals():
   np.testing.assert_allclose(new_obj, [7.5, 6.0, 2.5])
   assert new_cons is None
   np.testing.assert_allclose(new_fit['obj'].values, np.array([7.5, 6.0, 2.5]))
+  # offspring1 (rlz row 1) survives, parent1 is carried over, offspring0 (rlz row 0) survives
+  assert new_row_idx == [1, None, 0]
 
 
 def test_fitness_based_carries_constraint_rows():
@@ -139,7 +143,7 @@ def test_fitness_based_carries_constraint_rows():
                          coords={'chromosome': np.arange(2), 'Constraint': ['c1', 'c2']})
   offCons = xr.DataArray(np.array([[-8.0, 0.8], [0.0, 0.0]]), dims=['chromosome', 'Constraint'],
                          coords={'chromosome': np.arange(2), 'Constraint': ['c1', 'c2']})
-  new_pop, _, _, new_obj, new_cons = survivorSelectors.fitnessBased(
+  new_pop, _, _, new_obj, new_cons, _ = survivorSelectors.fitnessBased(
     offspring, age=[0, 0], variables=variables, popFitVals=_dataset_from([1.0, 5.0], 'obj'),
     offspringFitVals=_dataset_from([8.0, 0.0], 'obj'), population=population, objVar='obj',
     popMinObjVals=[1.0, 5.0], popConstraintVals=popCons, offspringConstraintVals=offCons)

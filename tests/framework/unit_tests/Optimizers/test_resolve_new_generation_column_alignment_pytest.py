@@ -15,12 +15,16 @@
   Regression test for a solution-export column-misalignment defect in
   GeneticAlgorithm._resolveNewGeneration: survivor selection re-sorts the population relative
   to the raw offspring batch (rlz), so output columns read from rlz at row i used to come from
-  an unrelated individual. The fix matches each survivor to its own row in rlz by gene vector.
+  an unrelated individual. The fix has the survivor selector (e.g. fitnessBased) report, for
+  each survivor, the exact rlz row it came from (self.popOffspringRowIdx), since the selector
+  already knows this from its index-based P(t)/Q(t) merge -- no gene-vector matching needed.
 """
 import numpy as np
 import xarray as xr
 
 from ravenframework.Optimizers.GeneticAlgorithm import GeneticAlgorithm
+from ravenframework.Optimizers.survivorSelection import survivorSelection
+from ravenframework.Optimizers.survivorSelectors.survivorSelectors import returnInstance as survivorSelectionReturnInstance
 
 
 def _makeGA():
@@ -84,6 +88,9 @@ def test_output_columns_follow_the_matched_individual_not_the_row_index():
   ga.popMinObjVals = [-2.0, -1.0]
   ga.popFitVals = xr.Dataset({'obj': xr.DataArray([0.2, 0.1], dims=['chromosome'])})
   ga.popAges = [0, 0]
+  # survivor 0 (x=2.0) came from rlz row 1; survivor 1 (x=1.0) came from rlz row 0, exactly as
+  # fitnessBased sets it from its index-based merge
+  ga.popOffspringRowIdx = [1, 0]
 
   ga._resolveNewGeneration(0, rlz, {'step': 1}, None, None, None, None)
 
@@ -99,11 +106,11 @@ def test_output_columns_follow_the_matched_individual_not_the_row_index():
 
 def test_carried_over_parent_falls_back_to_its_own_row_index():
   """
-    A survivor with NO matching gene vector in this generation's offspring batch (a parent
-    carried over unchanged from an earlier generation) falls back to row i of rlz for its
-    non-overridden columns, since there is no better alignment available without the
-    parent's own output history -- this is a pre-existing limitation, not something this
-    fix introduces, and the fallback must not raise.
+    A survivor with no rlz row this generation (a parent carried over unchanged from an earlier
+    generation, reported by the survivor selector as None in popOffspringRowIdx) falls back to
+    row i of rlz for its non-overridden columns, since there is no better alignment available
+    without the parent's own output history -- this is a pre-existing limitation, not something
+    this fix introduces, and the fallback must not raise.
   """
   ga, exported = _makeGA()
 
@@ -114,7 +121,7 @@ def test_carried_over_parent_falls_back_to_its_own_row_index():
     'response': xr.DataArray([900.0], dims=['RAVEN_sample_ID']),
   })
 
-  # Survivor's genes (5.0, 5.0) do not appear anywhere in rlz -- a carried-over parent.
+  # Survivor is a carried-over parent: no matching rlz row this generation.
   ga.population = xr.DataArray(
     np.array([[5.0, 5.0]], dtype=float),
     dims=['chromosome', 'Gene'],
@@ -123,6 +130,7 @@ def test_carried_over_parent_falls_back_to_its_own_row_index():
   ga.popMinObjVals = [-5.0]
   ga.popFitVals = xr.Dataset({'obj': xr.DataArray([0.5], dims=['chromosome'])})
   ga.popAges = [3]
+  ga.popOffspringRowIdx = [None]
 
   ga._resolveNewGeneration(0, rlz, {'step': 1}, None, None, None, None)
 
@@ -134,8 +142,9 @@ def test_carried_over_parent_falls_back_to_its_own_row_index():
 def test_duplicate_chromosome_survivors_each_get_their_own_rlz_row():
   """
     Two survivors share an identical chromosome (x=1.0, y=1.0), matching two distinct rows in
-    rlz with that same gene vector but different responses. Each survivor must claim a
-    different rlz row, not both collapse onto the first match.
+    rlz with that same gene vector but different responses. The survivor selector (fitnessBased)
+    reports each survivor's actual source row directly, by index, so each survivor is paired with
+    its own rlz row regardless of duplicate chromosomes -- no gene-vector matching/ambiguity.
   """
   ga, exported = _makeGA()
 
@@ -154,6 +163,7 @@ def test_duplicate_chromosome_survivors_each_get_their_own_rlz_row():
   ga.popMinObjVals = [-1.0, -1.5, -3.0]
   ga.popFitVals = xr.Dataset({'obj': xr.DataArray([0.1, 0.15, 0.3], dims=['chromosome'])})
   ga.popAges = [0, 0, 0]
+  ga.popOffspringRowIdx = [0, 1, 2]
 
   ga._resolveNewGeneration(0, rlz, {'step': 1}, None, None, None, None)
 
@@ -163,6 +173,42 @@ def test_duplicate_chromosome_survivors_each_get_their_own_rlz_row():
       f'duplicate-chromosome survivors should claim distinct rlz rows, got {duplicateResponses}')
   uniqueRow = next(row for row in exported if round(row['x']) == 3)
   assert uniqueRow['response'] == 300.0
+
+
+def test_fitnessbased_survivor_select_sets_offspring_row_idx_end_to_end():
+  """
+    Exercises the real plumbing (singleObjSurvivorSelect -> fitnessBased) instead of
+    hand-setting popOffspringRowIdx, to confirm the survivor selector itself reports the
+    correct source row for each survivor given a merge-and-resort that reverses offspring
+    order relative to rlz.
+  """
+  ga = GeneticAlgorithm()
+  ga.toBeSampled = {'x': 'dist'}
+  ga._objectiveVar = ['obj']
+  ga.counter = 2
+  ga._survivorSelectionInstance = survivorSelectionReturnInstance(ga, name='fitnessBased')
+
+  # Two parents (x=-1.0, -2.0, fitness -1.0, -2.0, the lowest) and two offspring (x=1.0 fitness
+  # 1.0, x=2.0 fitness 2.0). fitnessBased keeps the top popSize=2 by fitness: both offspring
+  # survive, both parents are dropped.
+  ga.population = xr.DataArray(np.array([[-1.0], [-2.0]]), dims=['chromosome', 'Gene'],
+                                coords={'chromosome': [0, 1], 'Gene': ['x']})
+  ga.popFitVals = xr.Dataset({'obj': xr.DataArray([-1.0, -2.0], dims=['chromosome'])})
+  ga.popMinObjVals = [-1.0, -2.0]
+  ga.popAges = [5, 5]
+  ga.popConstraintVals = None
+
+  rlz = xr.Dataset({
+    'x': xr.DataArray([1.0, 2.0], dims=['RAVEN_sample_ID']),
+    'obj': xr.DataArray([1.0, 2.0], dims=['RAVEN_sample_ID']),
+  })
+  offspringFitVals = xr.Dataset({'obj': xr.DataArray([1.0, 2.0], dims=['chromosome'])})
+
+  survivorSelection.singleObjSurvivorSelect(ga, {}, rlz, 0, None, offspringFitVals, [1.0, 2.0], None)
+
+  # fitnessBased sorts by fitness descending: x=2.0 (rlz row 1) first, x=1.0 (rlz row 0) second.
+  np.testing.assert_allclose(ga.population.values[:, 0], [2.0, 1.0])
+  assert ga.popOffspringRowIdx == [1, 0]
 
 
 if __name__ == '__main__':

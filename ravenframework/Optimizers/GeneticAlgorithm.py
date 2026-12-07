@@ -307,6 +307,7 @@ class GeneticAlgorithm(RavenSampled):
     self.popFitVals = None                                       # fitness values of current survivor population
     self.popMinObjVals = None                                    # objective values in RAVEN minimization space
     self.popConstraintVals = None                                # constraint values of current survivor population
+    self.popOffspringRowIdx = None                               # per-survivor row index into this generation's rlz (None for a carried-over parent)
     self.popAgesArray = None                                     # ages as an array for reporting
     self.prevPopInputs = None                                    # previous survivor population for convergence checks
     self._sampledPopulationInfo = {}                             # maps evaluated genotypes to their fitness, for checkpoint/restart and survivor bookkeeping
@@ -1017,6 +1018,7 @@ class GeneticAlgorithm(RavenSampled):
         # the survivor selectors carry each individual's constraint row from generation 2 on; start
         # them from this population, or generation 2 pairs the parents with the offspring's rows
         self.popConstraintVals = offspringConstraintVals
+        self.popOffspringRowIdx = list(range(len(offspring)))
 
       # ============================================================
       # PART C: Update Ages for Display
@@ -1157,6 +1159,7 @@ class GeneticAlgorithm(RavenSampled):
     self.popFitVals = None
     self.popMinObjVals = None
     self.popConstraintVals = None
+    self.popOffspringRowIdx = None
     self.popAgesArray = None
     self.popAge = None
     self._bestSnapshot = None
@@ -1321,36 +1324,11 @@ class GeneticAlgorithm(RavenSampled):
 
     if self._writeSteps == 'every':
       self.raiseADebug("### rlz.sizes['RAVEN_sample_ID'] = {}".format(rlz.sizes['RAVEN_sample_ID']))
-      # Map each offspring's gene vector to its rlz row, so survivor selection's merge-and-resort
-      # (e.g. fitnessBased) doesn't leave output columns read from an unrelated row i.
-      offspringGeneVars = [v for v in self.toBeSampled if v in rlz.data_vars]
-      offspringGeneMatrix = None
-      if offspringGeneVars:
-        offspringGeneMatrix = np.column_stack(
-          [np.atleast_1d(rlz[var].data).astype(float) for var in offspringGeneVars])
-
-      claimedRlzRows = set()
-
-      def _findRlzRowForChromosome(geneValues):
-        """
-          Find geneValues' matching row in rlz, claiming it so a later survivor with an
-          identical chromosome (duplicate gene vector) is matched to a different row instead
-          of colliding on the same one. Returns None if no unclaimed match exists (e.g. a
-          carried-over parent not present in this generation's offspring batch, or more
-          survivors share this chromosome than rlz has matching rows for it).
-          @ In, geneValues, dict, {variable name: value} for the individual being matched
-          @ Out, rowIdx, int or None, matching row index into rlz, or None if no match exists
-        """
-        if offspringGeneMatrix is None:
-          return None
-        target = np.asarray([geneValues[var] for var in offspringGeneVars], dtype=float)
-        matches = np.where(np.all(np.isclose(offspringGeneMatrix, target[np.newaxis, :],
-                                              rtol=1e-9, atol=1e-12), axis=1))[0]
-        for rowIdx in matches:
-          if rowIdx not in claimedRlzRows:
-            claimedRlzRows.add(rowIdx)
-            return int(rowIdx)
-        return None
+      # self.popOffspringRowIdx[i] is the exact rlz row that produced survivor i, set directly by
+      # the survivor selector (see survivorSelectors.fitnessBased/ageBased) from the index-based
+      # P(t)/Q(t) merge it already performs -- not re-derived here by matching gene values, which
+      # would be ambiguous whenever two survivors share an identical chromosome.
+      offspringRowIdx = getattr(self, 'popOffspringRowIdx', None)
 
       for i in range(rlz.sizes['RAVEN_sample_ID']):
         varList = self._solutionExport.getVars('input') + self._solutionExport.getVars('output') + list(self.toBeSampled.keys())
@@ -1363,9 +1341,9 @@ class GeneticAlgorithm(RavenSampled):
               survGenes[var] = float(survInputs.sel(Gene=var).item())
             else:
               survGenes[var] = float(survInputs.loc[var].item())
-        # Source output columns from the same individual as the chromosome above (see
-        # _findRlzRowForChromosome); fall back to row i only for a carried-over parent.
-        sourceIdx = _findRlzRowForChromosome(survGenes) if survGenes else i
+        # Source output columns from the same individual as the chromosome above; fall back to
+        # row i only for a carried-over parent (no rlz row this generation).
+        sourceIdx = offspringRowIdx[i] if offspringRowIdx is not None and i < len(offspringRowIdx) else None
         if sourceIdx is None:
           sourceIdx = i
         rlzDict = dict((var, np.atleast_1d(rlz[var].data)[sourceIdx]) for var in set(varList) if var in rlz.data_vars)
