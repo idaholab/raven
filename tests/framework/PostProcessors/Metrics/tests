@@ -73,4 +73,11 @@
     rel_err = 0.00001
     zero_threshold = 1e-9
   [../]
+  [./test_stats_metric]
+    type = 'RavenFramework'
+    input = 'test_stats_metric.xml'
+    csv = 'statsTestMetrics/pp1_print.csv'
+    rel_err = 0.00001
+    zero_threshold = 1e-9
+  [../]
 []

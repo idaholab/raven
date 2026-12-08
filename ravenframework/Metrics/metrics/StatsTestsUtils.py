@@ -12,193 +12,164 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Created on 2021 September 12
+  Statistical tests comparing a historical and a synthetic time series (e.g. an ARMA ROM's output),
+  used by StatsTestMetric. Each test returns p-values: a small p-value is evidence that the two
+  series differ. A series can be compared whole, split into consecutive segments, split by stride
+  ("interval": every k-th value), or reduced to the sums of its segments.
 
-@author: Robert Flanagan
+  Created on 2021 September 12
+
+  @author: Robert Flanagan
 """
-
 import numpy as np
-import math
-import pandas as pd
-
 from scipy import stats
 
+def buildSegments(array, segLength):
+  """
+    Groups an array into consecutive segments of length segLength. If the length is not a multiple of
+    segLength, a last segment covering the final segLength values is added; it overlaps the segment
+    before it, so every value is used and every segment has the same length.
+    @ In, array, np.ndarray, 1-D data
+    @ In, segLength, int, length of each segment (>= 1)
+    @ Out, segments, np.ndarray, 2-D array of shape (number of segments, segLength)
+  """
+  array = np.asarray(array, dtype=float).ravel()
+  nSegments = len(array) // segLength
+  if nSegments == 0:
+    raise ValueError(f'a series of length {len(array)} has no segment of length {segLength}')
+  segments = array[:nSegments * segLength].reshape(nSegments, segLength)
+  if len(array) % segLength:
+    segments = np.vstack([segments, array[-segLength:]])
+  return segments
 
-def buildSegments(array, segLength: int):
+def buildIntervalSegs(array, interval):
   """
-    This method groups elements of an array into segments of length segLength
-    @In array, array-like containing data to be grouped into segments.
-    @In seg_length, size of the segment desired
-    @Out, array of segments of length seg_length
+    Groups an array by stride: segment i holds array[i], array[i + interval], array[i + 2 interval], ...
+    (for example interval 24 on hourly data compares each hour of the day across days). Every value is
+    used: if the last cycle is incomplete, the offsets it reaches get one more value than the others.
+    @ In, array, np.ndarray, 1-D data
+    @ In, interval, int, the stride (>= 1)
+    @ Out, segments, list(np.ndarray), one 1-D array per offset 0 .. interval-1
   """
-  s = math.floor(len(array)/segLength)
-  segments = []
-  for i in range(s+1):
-    segments.append(array[i*segLength:(i+1)*segLength])
-  return np.array(segments)
+  array = np.asarray(array, dtype=float).ravel()
+  if len(array) < interval:
+    raise ValueError(f'a series of length {len(array)} has no complete interval of {interval}')
+  return [array[i::interval] for i in range(interval)]
 
-def buildIntervalSegs(array, interval: int):
+def sumSegments(segments):
   """
-    This method groups elements of an array into segments based on an interval.
-    @In array, array-like containing data to be grouped into segments.
-    @In interval, size of the interval desired
-    @ Out, array of segments of length seg_length
+    Sums each segment.
+    @ In, segments, np.ndarray, 2-D array, one segment per row
+    @ Out, sums, np.ndarray, 1-D array, one sum per segment
   """
-  interSegs = []
-  for i in range(interval):
-    interSegs.append(array[i::interval])
-  return np.array(interSegs)
+  return np.asarray(segments, dtype=float).sum(axis=1)
 
-def sumSegments(array):
+def fTestPValue(sample1, sample2, **options):
   """
-    This method comes segments arrays built using the buildSegements method using a KS-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the segment length desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the KS-test.
+    One-way ANOVA F-test of equal means.
+    @ In, sample1, np.ndarray, 1-D historical sample
+    @ In, sample2, np.ndarray, 1-D synthetic sample
+    @ In, options, dict, optional, not used (accepted so all tests share one call)
+    @ Out, pValue, float, p-value
   """
-  sum_segs = []
-  for seg in array:
-    sum_segs.append(sum(seg))
-  return np.array(sum_segs)
+  return float(stats.f_oneway(sample1, sample2).pvalue)
 
-def compare_segments_ks(array1, array2, segmentLength: int):
+def ksTestPValue(sample1, sample2, **options):
   """
-  This method comes segments arrays built using the buildSegements method using a KS-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the segment length desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the KS-test.
+    Two-sample Kolmogorov-Smirnov test of equal distributions.
+    @ In, sample1, np.ndarray, 1-D historical sample
+    @ In, sample2, np.ndarray, 1-D synthetic sample
+    @ In, options, dict, optional, not used (accepted so all tests share one call)
+    @ Out, pValue, float, p-value
   """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  segments1 = buildSegments(array1, segmentLength)
-  segments2 = buildSegments(array2, segmentLength)
-  if len(segments1) != len(segments2) or len(segments1[0]) != len(segments2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(segments1)):
-    results.append(i, stats.ks_2samp(segments1[i], segments2[i]))
-  return pd.DataFrame(results, columns=cols)
+  return float(stats.ks_2samp(sample1, sample2).pvalue)
 
-def compare_segments_f(array1, array2, segmentLength: int):
+def chiSquareTestPValue(sample1, sample2, bins=10, **options):
   """
-    This method comes segments arrays built using the buildSegements method using a KS-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the segment length desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the KS-test.
+    Two-sample chi-square test of homogeneity: are the two samples drawn from the same distribution?
+    The values are continuous, so both samples are binned on shared, equal-width bin edges and the
+    2 x bins table of counts is tested (scipy.stats.chi2_contingency); empty bins in both are dropped.
+    @ In, sample1, np.ndarray, 1-D historical sample
+    @ In, sample2, np.ndarray, 1-D synthetic sample
+    @ In, bins, int, optional, number of bins (>= 2)
+    @ In, options, dict, optional, not used
+    @ Out, pValue, float, p-value
   """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  segments1 = buildSegments(array1, segmentLength)
-  segments2 = buildSegments(array2, segmentLength)
-  if len(segments1) != len(segments2) or len(segments1[0]) != len(segments2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(segments1)):
-    results.append(i, stats.f_oneway(segments1[i], segments2[i]))
-  return pd.DataFrame(results, columns=cols)
+  sample1 = np.asarray(sample1, dtype=float).ravel()
+  sample2 = np.asarray(sample2, dtype=float).ravel()
+  edges = np.histogram_bin_edges(np.concatenate([sample1, sample2]), bins=bins)
+  counts = np.vstack([np.histogram(sample1, edges)[0], np.histogram(sample2, edges)[0]])
+  counts = counts[:, counts.sum(axis=0) > 0]
+  if counts.shape[1] < 2:
+    return 1.0   # all values in one bin: the two samples cannot be told apart
+  return float(stats.chi2_contingency(counts).pvalue)
 
-def compare_segments_chi(array1, array2, segmentLength: int):
-  """
-    This method comes segments arrays built using the buildSegements method using a KS-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the segment length desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the KS-test.
-  """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  segments1 = buildSegments(array1, segmentLength)
-  segments2 = buildSegments(array2, segmentLength)
-  if len(segments1) != len(segments2) or len(segments1[0]) != len(segments2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(segments1)):
-    results.append(i, stats.chisquare(segments1[i], segments2[i]))
-  return pd.DataFrame(results, columns=cols)
+TESTS = {'fTest': fTestPValue, 'ksTest': ksTestPValue, 'chiSquare': chiSquareTestPValue}
 
-def compare_interval_ks(array1, array2, interval: int):
+def compareFull(series1, series2, test, length=None, **options):
   """
-    This method comes segments arrays built using the buildSegements method using a KS-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the interval desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the KS-test.
+    Compares two whole series.
+    @ In, series1, np.ndarray, 1-D historical series
+    @ In, series2, np.ndarray, 1-D synthetic series
+    @ In, test, str, one of TESTS
+    @ In, length, int, optional, not used
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
+    @ Out, pValues, np.ndarray, one p-value
   """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  interval1 = buildIntervalSegs(array1, interval)
-  interval2 = buildIntervalSegs(array2, interval)
-  if len(interval1) != len(interval2) or len(interval1[0]) != len(interval2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(interval1)):
-    results.append(i, stats.ks_2samp(interval1[i], interval2[i]))
-  return pd.DataFrame(results, columns=cols)
+  return np.array([TESTS[test](np.ravel(series1), np.ravel(series2), **options)])
 
-def compare_interval_f(array1, array2, interval):
+def compareSegments(series1, series2, test, length, **options):
   """
-    This method comes segments arrays built using the buildSegements method using an oneway f-test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the interval desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of the one way f-test.
+    Compares two series segment by segment (consecutive segments of the given length).
+    @ In, series1, np.ndarray, 1-D historical series
+    @ In, series2, np.ndarray, 1-D synthetic series
+    @ In, test, str, one of TESTS
+    @ In, length, int, segment length
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
+    @ Out, pValues, np.ndarray, one p-value per segment
   """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  interval1 = buildIntervalSegs(array1, interval)
-  interval2 = buildIntervalSegs(array2, interval)
-  if len(interval1) != len(interval2) or len(interval1[0]) != len(interval2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(interval1)):
-    results.append(i, stats.f_oneway(interval1[i], interval2[i]))
-  return pd.DataFrame(results, columns=cols)
+  seg1, seg2 = buildSegments(series1, length), buildSegments(series2, length)
+  _checkSameShape(seg1, seg2)
+  return np.array([TESTS[test](a, b, **options) for a, b in zip(seg1, seg2)])
 
-def compare_intervals_chi(array1, array2, interval):
+def compareIntervals(series1, series2, test, length, **options):
   """
-    This method comes segments arrays built using the buildSegements method using a chisquare test.
-    @In array1, an array-like of the historical data.
-    @In array2, an array-like of the synthetic data.
-    @In interval, int setting the length of the interval desired
-    @ Out, a Pandas DataFrame containing the statistic and the p-value of a chisquare test.
+    Compares two series stride by stride (see buildIntervalSegs).
+    @ In, series1, np.ndarray, 1-D historical series
+    @ In, series2, np.ndarray, 1-D synthetic series
+    @ In, test, str, one of TESTS
+    @ In, length, int, the stride
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
+    @ Out, pValues, np.ndarray, one p-value per stride offset
   """
-  results = []
-  cols = ['segment','statistic', 'p-value']
-  interval1 = buildIntervalSegs(array1, interval)
-  interval2 = buildIntervalSegs(array2, interval)
-  if len(interval1) != len(interval2) or len(interval1[0]) != len(interval2[0]):
-    print('Warning you are attempting to compare two arrays of uneven length or with uneven length components')
-    return
-  for i in range(len(interval1)):
-    results.append(i, stats.chisquare(interval1[i], interval2[i]))
-  return pd.DataFrame(results, columns=cols)
+  seg1, seg2 = buildIntervalSegs(series1, length), buildIntervalSegs(series2, length)
+  _checkSameShape(np.asarray([len(s) for s in seg1]), np.asarray([len(s) for s in seg2]))
+  return np.array([TESTS[test](a, b, **options) for a, b in zip(seg1, seg2)])
 
-def compare_sums_ks(array1, array2):
+def compareSegmentSums(series1, series2, test, length, **options):
   """
-    This method compares the summed segments from the sumSegements arrays using a KS-test.
-    @In array1, an array-like from the sumSegements function.
-    @In array2, an array-like from the sumSegements function.
-    @ Out, the output of a scipy two samples KS test.
+    Compares the sums of consecutive segments of two series (e.g. daily totals of hourly data).
+    @ In, series1, np.ndarray, 1-D historical series
+    @ In, series2, np.ndarray, 1-D synthetic series
+    @ In, test, str, one of TESTS
+    @ In, length, int, segment length
+    @ In, options, dict, optional, passed to the test (e.g. bins for chiSquare)
+    @ Out, pValues, np.ndarray, one p-value
   """
-  return stats.ks_2samp(array1, array2)
+  seg1, seg2 = buildSegments(series1, length), buildSegments(series2, length)
+  _checkSameShape(seg1, seg2)
+  return np.array([TESTS[test](sumSegments(seg1), sumSegments(seg2), **options)])
 
-def compare_sums_f(array1, array2):
-  """
-    This method compares the summed segments from the sumSegements arrays using an one-way f-test.
-    @In array1, an array-like from the sumSegements function.
-    @In array2, an array-like from the sumSegements function.
-    @ Out, the output of a scipy one-way f-test.
-  """
-  return stats.f_oneway(array1, array2)
+COMPARISONS = {'full': compareFull, 'segment': compareSegments, 'interval': compareIntervals,
+               'segmentSum': compareSegmentSums}
 
-def compare_sums_chi(array1, array2):
+def _checkSameShape(seg1, seg2):
   """
-    This method compares the summed segments from the sumSegements arrays using a chisquare test.
-    @In array1, an array-like from the sumSegements function.
-    @In array2, an array-like from the sumSegements function.
-    @ Out, the output of a scipy chisquare test.
+    Both series must give the same segments to be compared pairwise.
+    @ In, seg1, np.ndarray, segments of the historical series
+    @ In, seg2, np.ndarray, segments of the synthetic series
+    @ Out, None
   """
-  return stats.chisquare(array1, array2)
+  if seg1.shape != seg2.shape:
+    raise ValueError(f'the two series give different segments ({seg1.shape} and {seg2.shape}); '
+                     'compare series of the same length')

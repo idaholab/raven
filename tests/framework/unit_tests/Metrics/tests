@@ -3,4 +3,8 @@
     type = 'RavenPython'
     input = 'dtwTest.py'
   [../]
+  [./pytestStatsTestMetric]
+    type = 'PyTest'
+    input = 'test_stats_test_metric_pytest.py'
+  [../]
 []
