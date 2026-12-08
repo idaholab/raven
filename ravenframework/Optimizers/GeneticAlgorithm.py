@@ -319,7 +319,16 @@ class GeneticAlgorithm(RavenSampled):
     self.bestPoint = None                                        # the best solution (chromosome) found among population in a specific batchId
     self.bestFitVal = None                                      # fitness value of the best solution found
     self._bestSnapshot = None                                    # cached survivor snapshot for final export alignment
-    self.multiBestMinObjVals = {}                                # objective value(s) of the best solution found
+    self.multiBestMinObjVals = None                              # objective value(s) of the best solution found; None
+                                                                  # until _collectOptPoint sets a real np.array (see
+                                                                  # flush()/checkpoint restore, which rely on this same
+                                                                  # None sentinel -- initializing to {} here let a
+                                                                  # checkpoint taken before the first successful
+                                                                  # _collectOptPoint call serialize/restore the stale
+                                                                  # dict, and the next _collectOptPoint's `currentObj <=
+                                                                  # np.atleast_1d(self.multiBestMinObjVals)[0]` comparison
+                                                                  # crashed with "'<=' not supported between instances
+                                                                  # of 'float' and 'dict'")
     self.minObjVals = None                                     # objective values of solutions
     self._populationSize = None                                  # number of population size
     self._parentSelectionType = None                             # type of the parent selection process chosen
@@ -802,6 +811,27 @@ class GeneticAlgorithm(RavenSampled):
     """
     return False
 
+  def _getFixedSolutionExportMeta(self):
+    """
+      Lists the extra SolutionExport metadata keys _addToSolutionExport always contributes
+      (AHDp/AHD/HDSM, one conv_{criterion} per convergence criterion, 'conv_persistence'
+      (a fixed bookkeeping key set in initializeTrajectory, not itself one of
+      self._convergenceCriteria, but always emitted by _addToSolutionExport below), one
+      ConstraintEvaluation_{name} per constraint/implicit constraint). See
+      RavenSampled.initialize for why these must be registered before any SolutionExport row
+      (restored or live) is ever added: omitting 'conv_persistence' here let a checkpoint
+      restore's rows (addRealization called directly, bypassing registration) lock the
+      collector's width one column short, so the first live row afterward (which DOES
+      register it) crashed with the usual fixed-width mismatch.
+      @ In, None
+      @ Out, keys, list(str), metadata keys this class always contributes to the SolutionExport
+    """
+    keys = RavenSampled._getFixedSolutionExportMeta(self)
+    keys += ['AHDp', 'AHD', 'HDSM', 'conv_persistence']
+    keys += [f'conv_{crit}' for crit in self._convergenceCriteria]
+    keys += [f'ConstraintEvaluation_{c.name}' for c in self._constraintFunctions + self._impConstraintFunctions]
+    return keys
+
   def initialize(self, externalSeeding=None, solutionExport=None):
     """
       This function should be called every time a clean optimizer is needed. Called before takeAstep in <Step>
@@ -1244,6 +1274,7 @@ class GeneticAlgorithm(RavenSampled):
       'prevPopInputs':     getattr(self, 'prevPopInputs', None),
       'bestPoint':         getattr(self, 'bestPoint', None),
       'bestFitVal':        getattr(self, 'bestFitVal', None),
+      'multiBestMinObjVals': getattr(self, 'multiBestMinObjVals', None),
       '_convergenceInfo':  getattr(self, '_convergenceInfo', {}),
       '_acceptHistory':    getattr(self, '_acceptHistory', {}),
       '_acceptRerun':      getattr(self, '_acceptRerun', {}),
@@ -1265,6 +1296,7 @@ class GeneticAlgorithm(RavenSampled):
     self.prevPopInputs     = state.get('prevPopInputs')
     self.bestPoint         = state.get('bestPoint')
     self.bestFitVal        = state.get('bestFitVal')
+    self.multiBestMinObjVals = state.get('multiBestMinObjVals')
     # Trajectory-indexed dicts have int keys serialized as strings by JSON; restore them.
     self._convergenceInfo  = {int(k): v for k, v in state.get('_convergenceInfo', {}).items()}
     self._acceptHistory    = {int(k): v for k, v in state.get('_acceptHistory', {}).items()}
@@ -1346,7 +1378,16 @@ class GeneticAlgorithm(RavenSampled):
         sourceIdx = offspringRowIdx[i] if offspringRowIdx is not None and i < len(offspringRowIdx) else None
         if sourceIdx is None:
           sourceIdx = i
-        rlzDict = dict((var, np.atleast_1d(rlz[var].data)[sourceIdx]) for var in set(varList) if var in rlz.data_vars)
+        # Every solution-export var must get a key here even when this generation's raw
+        # realization batch (rlz) doesn't carry it -- e.g. a dependent/bookkeeping var that
+        # only some generations populate. Omitting the key (as a plain `if var in
+        # rlz.data_vars` filter did) produces the same fixed-width cNDarray mismatch as the
+        # fitness/age/constraint omissions above, just for an arbitrary solution-export var
+        # instead of those specific ones.
+        rlzDict = dict(
+          (var, np.atleast_1d(rlz[var].data)[sourceIdx] if var in rlz.data_vars else np.nan)
+          for var in set(varList)
+        )
         rlzDict.update(survGenes)
         # Override objective values with survivor objectives
         survivorObjs = np.asarray(self.popMinObjVals)
@@ -1357,23 +1398,37 @@ class GeneticAlgorithm(RavenSampled):
         else:
           for j, objName in enumerate(self._objectiveVar):
             rlzDict[objName] = float(survivorObjs[j, i]) if survivorObjs.shape[1] > i else rlzDict.get(objName)
-        # Survivor fitness. popFitVals/popAges can be shorter than this generation's offspring batch.
+        # Survivor fitness (single objective has a single fitness value). Same shrunk-population
+        # guard as above: popFitVals/popAges can be shorter than this generation's offspring batch.
+        # As with the constraint columns below, 'fitness'/'age' must be written for EVERY row
+        # (NaN when out of range) rather than omitted, since DataSet's backing cNDarray is
+        # fixed-width and a row missing either key produces the same width-mismatch crash.
         fitnessNames = list(self.popFitVals.keys()) if isinstance(self.popFitVals, xr.Dataset) else []
-        if fitnessNames and i < self.popFitVals[fitnessNames[0]].data.shape[0]:
-          rlzDict['fitness'] = float(self.popFitVals[fitnessNames[0]].data[i])
+        if fitnessNames:
+          inFitRange = i < self.popFitVals[fitnessNames[0]].data.shape[0]
+          rlzDict['fitness'] = float(self.popFitVals[fitnessNames[0]].data[i]) if inFitRange else np.nan
         elif isinstance(self.popFitVals, dict):
           firstKey = next(iter(self.popFitVals))
-          if i < len(self.popFitVals[firstKey].data):
-            rlzDict['fitness'] = float(self.popFitVals[firstKey].data[i])
+          inFitRange = i < len(self.popFitVals[firstKey].data)
+          rlzDict['fitness'] = float(self.popFitVals[firstKey].data[i]) if inFitRange else np.nan
+        else:
+          rlzDict['fitness'] = np.nan
         # Track survivor age and batchId if available
-        if self.popAges is not None and i < len(self.popAges):
-          rlzDict['age'] = self.popAges[i]
+        rlzDict['age'] = self.popAges[i] if (self.popAges is not None and i < len(self.popAges)) else np.nan
         rlzDict['batchId'] = self.batchId
-        # Constraints. Same shrunk-population guard: constraintVals can be shorter than rlz.
-        if (hasattr(constraintVals, 'coords') and 'Constraint' in constraintVals.coords
-            and i < constraintVals.data.shape[0]):
+        # Constraints. Same shrunk-population guard as population/popFitVals/popAges above:
+        # constraintVals is sized to the survivor population, which can be shorter than this
+        # generation's offspring batch (rlz.sizes['RAVEN_sample_ID']) once an earlier generation
+        # lost individuals to failed model runs and was never backfilled to populationSize.
+        # Every row written to the solution export must carry the SAME set of keys (DataSet's
+        # backing cNDarray is fixed-width), so every constraint name is written for every row,
+        # using NaN when this particular row falls outside constraintVals' guarded range,
+        # rather than omitting the key (which produced width-mismatched rows, e.g. 59 vs 60
+        # entries, and crashed DataSet.addRealization).
+        if hasattr(constraintVals, 'coords') and 'Constraint' in constraintVals.coords:
+          inRange = i < constraintVals.data.shape[0]
           for ind, consName in enumerate(constraintVals['Constraint'].values):
-            rlzDict['ConstraintEvaluation_'+consName] = constraintVals.data[i,ind]
+            rlzDict['ConstraintEvaluation_'+consName] = constraintVals.data[i, ind] if inRange else np.nan
         self._updateSolutionExport(traj, rlzDict, acceptable, None)
 
     # decide what to do next
@@ -1488,6 +1543,8 @@ class GeneticAlgorithm(RavenSampled):
         currentObj = float(objectiveArray[:, bestIdx][0])
 
     currentFit = float(fitValsScalar[bestIdx])
+    hasPriorBestObj = self.multiBestMinObjVals is not None and len(np.atleast_1d(self.multiBestMinObjVals)) > 0
+    tiesIncumbentObj = hasPriorBestObj and currentObj <= np.atleast_1d(self.multiBestMinObjVals)[0]
 
     if self.counter == 1:
       point.update(constraintValsOfBest)
@@ -1512,7 +1569,7 @@ class GeneticAlgorithm(RavenSampled):
     # infeasible point with a very good objective stay the reported optimum forever, because no feasible
     # point could beat its raw objective.
     # A tie keeps the incumbent's place but refreshes its record (age, batch), as earlier versions did.
-    elif currentFit > self.bestFitVal or (currentFit == self.bestFitVal and currentObj <= self.multiBestMinObjVals[0]):
+    elif currentFit > self.bestFitVal or (currentFit == self.bestFitVal and (tiesIncumbentObj or not hasPriorBestObj)):
       point.update(constraintValsOfBest)
       point['fitness'] = currentFit
       self.bestPoint = point

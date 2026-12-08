@@ -1403,6 +1403,20 @@ class DataSet(DataObject):
                   + ' This may cause problems with other entities in RAVEN.')
               varData = self._collector[:,v][:]
               dtype = object
+            # dtype was cached (self.types) from this variable's FIRST-ever realization, so a
+            # later row carrying a genuinely different type for the same var (e.g. a
+            # RavenSampled optimizer's 'accepted' column: numeric-looking status strings for
+            # most rows, but the literal string 'final' for the trajectory's closing optimum
+            # row) fails the cast instead of hitting the NaN branch above. Confirmed via a
+            # GeneticAlgorithm run whose 'accepted' column's cached dtype (from row 0) couldn't
+            # parse 'final' and crashed the whole write with an uncaught ValueError. Fall back
+            # to 'object' here too, the same way the NaN case does, rather than erroring only
+            # because the specific failure mode differs.
+            elif dtype != object:
+              self.raiseAWarning(f'Could not cast variable "{var}" to "{dtype}" ({e}); '
+                  'switching to "object" type since its values are not uniformly that type.')
+              varData = self._collector[:,v][:]
+              dtype = object
             # otherwise, let error be raised.
             else:
               raise e
