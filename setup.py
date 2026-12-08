@@ -16,6 +16,7 @@ from setuptools import setup, Extension
 from setuptools.command.build_py import build_py
 import os
 import subprocess
+import sys
 
 
 # Replicating the methods used in the RAVEN Makefile to find CROW_DIR,
@@ -40,7 +41,20 @@ class CustomBuild(build_py):
 
 include_dirs=[RAVEN_INCLUDE_DIR,BOOST_INCLUDE_DIR, DIST_INCLUDE_DIR, UTIL_INCLUDE_DIR]
 swig_opts=['-c++','-I'+RAVEN_INCLUDE_DIR, '-I'+BOOST_INCLUDE_DIR,'-I'+DIST_INCLUDE_DIR, '-I'+UTIL_INCLUDE_DIR, '-py3']
-extra_compile_args=['-std=c++11']
+# MSVC does not understand -std= (it warns that it is ignoring the option)
+extra_compile_args=[] if sys.platform == 'win32' else ['-std=c++11']
+extra_link_args=[]
+if sys.platform == 'darwin':
+  # conda's python adds -L<env>/lib and -rpath <env>/lib, so the extensions
+  # would link conda's libc++ (@rpath/libc++.1.dylib), which does not exist
+  # outside the build env. Link the system libc++ from the SDK instead.
+  try:
+    sdkPath = subprocess.check_output(['xcrun', '--show-sdk-path']).decode().strip()
+    systemLibcxx = os.path.join(sdkPath, 'usr', 'lib', 'libc++.tbd')
+    if os.path.exists(systemLibcxx):
+      extra_link_args = ['-nostdlib++', systemLibcxx]
+  except (OSError, subprocess.CalledProcessError):
+    pass
 try:
     eigen_flags = subprocess.check_output(["./scripts/find_eigen.py"]).decode("ascii")
 except:
@@ -49,7 +63,7 @@ if eigen_flags.startswith("-I"):
   include_dirs.append(eigen_flags[2:].rstrip())
 long_description = open("README.md", "r").read()
 setup(name='raven_framework',
-      version='3.3',
+      version='3.4',
       description='RAVEN (Risk Analysis Virtual Environment) is designed to perform parametric and probabilistic analysis based on the response of complex system codes. RAVEN C++ dependenciences including a library for computing the Approximate Morse-Smale Complex (AMSC) and Crow probability tools',
       long_description=long_description,
       url="https://raven.inl.gov/",
@@ -78,13 +92,13 @@ setup(name='raven_framework',
                    'src/distributions/distributionNDCartesianSpline.cxx'],
                 include_dirs=include_dirs,
                 swig_opts=swig_opts,
-                extra_compile_args=extra_compile_args),
-          Extension('crow_modules._randomENG',['src/crow_modules/randomENG.i','src/distributions/randomClass.cxx'],include_dirs=include_dirs,swig_opts=swig_opts,extra_compile_args=extra_compile_args),
-          Extension('crow_modules._interpolationND',['src/crow_modules/interpolationND.i','src/utilities/ND_Interpolation_Functions.cxx','src/utilities/NDspline.cxx','src/utilities/microSphere.cxx','src/utilities/inverseDistanceWeigthing.cxx','src/utilities/MDreader.cxx','src/distributions/randomClass.cxx'],include_dirs=include_dirs,swig_opts=swig_opts,extra_compile_args=extra_compile_args),
+                extra_compile_args=extra_compile_args,extra_link_args=extra_link_args),
+          Extension('crow_modules._randomENG',['src/crow_modules/randomENG.i','src/distributions/randomClass.cxx'],include_dirs=include_dirs,swig_opts=swig_opts,extra_compile_args=extra_compile_args,extra_link_args=extra_link_args),
+          Extension('crow_modules._interpolationND',['src/crow_modules/interpolationND.i','src/utilities/ND_Interpolation_Functions.cxx','src/utilities/NDspline.cxx','src/utilities/microSphere.cxx','src/utilities/inverseDistanceWeigthing.cxx','src/utilities/MDreader.cxx','src/distributions/randomClass.cxx'],include_dirs=include_dirs,swig_opts=swig_opts,extra_compile_args=extra_compile_args,extra_link_args=extra_link_args),
           Extension('AMSC._amsc',['src/AMSC/amsc.i',
                              'src/AMSC/UnionFind.cpp',
                              'src/AMSC/AMSC.cpp'],
-                    include_dirs=include_dirs, swig_opts=swig_opts,extra_compile_args=extra_compile_args)],
+                    include_dirs=include_dirs, swig_opts=swig_opts,extra_compile_args=extra_compile_args,extra_link_args=extra_link_args)],
       py_modules=['AMSC.amsc','crow_modules.distribution1D','crow_modules.randomENG','crow_modules.interpolationND', 'AMSC.AMSC_Object'],
       packages=['ravenframework.'+x for x in setuptools.find_packages('ravenframework')]+['ravenframework'],
       cmdclass={'build_py': CustomBuild})
