@@ -36,19 +36,27 @@ class PostProcessor(Model):
   """
   interfaceFactory = factory
   @classmethod
-  def getInputSpecification(cls):
+  def getInputSpecification(cls, xml=None):
     """
       Method to get a reference to a class that specifies the input data for
       class cls.
       @ In, cls, the class for which we are retrieving the specification
+      @ In, xml, xml.etree.ElementTree.Element, optional, if given then also include the specs of
+          the subType requested by the node; otherwise subType lists the valid PostProcessors
       @ Out, spec, InputData.ParameterInput, class to use for
         specifying input of cls.
     """
     spec = super().getInputSpecification()
-    validClass = interfaceFactory.returnClass(self.subType)
-    spec.addParam('subType', required=True, param_type=InputTypes.StringType)
-    validSpec = validClass.getInputSpecification()
-    spec.mergeSub(validSpec)
+    if xml is None:
+      validTypes = list(cls.interfaceFactory.knownTypes())
+      typeEnum = InputTypes.makeEnumType('PostProcessor', 'PostProcessorType', validTypes)
+      spec.addParam('subType', required=True, param_type=typeEnum,
+                    descr=r"""type of PostProcessor to use""")
+    else:
+      spec.addParam('subType', required=True, param_type=InputTypes.StringType,
+                    descr=r"""type of PostProcessor to use""")
+      validClass = cls.interfaceFactory.returnClass(xml.attrib.get('subType'))
+      spec.mergeSub(validClass.getInputSpecification())
     return spec
 
   @classmethod

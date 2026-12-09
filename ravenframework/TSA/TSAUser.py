@@ -40,9 +40,10 @@ class TSAUser:
     # NOTE we use an assertion here, since only developer actions should be picking subType
     assert subset in (None, 'characterize', 'generate'), f'Invalid subset for TSAUser.addTSASpecs: "{subset}"'
     # need pivot parameter ID, but this might be superceded by a parent class.
-    spec.addSub(InputData.parameterInputFactory('pivotParameter', contentType=InputTypes.StringType,
-        descr=r"""If a time-dependent ROM is requested, please specifies the pivot
-        variable (e.g. time, etc) used in the input HistorySet.""", default='time'))
+    if spec.getSub('pivotParameter') is None:
+      spec.addSub(InputData.parameterInputFactory('pivotParameter', contentType=InputTypes.StringType,
+          descr=r"""If a time-dependent ROM is requested, please specifies the pivot
+          variable (e.g. time, etc) used in the input HistorySet.""", default='time'))
     spec.addSub(InputData.parameterInputFactory('saveResiduals', contentType=InputTypes.BoolType,
         descr=r"""If the residual of each algorithm in the SyntheticHistory model should be saved in the ROM
         metadata. This can significantly inflate the size of the metadata file, if saved.""", default=False))

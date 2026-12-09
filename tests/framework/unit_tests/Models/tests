@@ -1,0 +1,6 @@
+[Tests]
+  [./pytestPostProcessorSpec]
+    type = 'PyTest'
+    input = 'test_postprocessor_spec_pytest.py'
+  [../]
+[]

@@ -60,10 +60,7 @@ class AdaptiveMonteCarlo(AdaptiveSampler, MonteCarlo):
       statErSpecification.addParam("tol", InputTypes.FloatType)
       convergenceInput.addSub(statErSpecification)
     inputSpecification.addSub(convergenceInput)
-    targetEvaluationInput = InputData.parameterInputFactory("TargetEvaluation", contentType=InputTypes.StringType)
-    targetEvaluationInput.addParam("type", InputTypes.StringType)
-    targetEvaluationInput.addParam("class", InputTypes.StringType)
-    inputSpecification.addSub(targetEvaluationInput)
+    # <TargetEvaluation> comes from the AdaptiveSampler base spec
     inputSpecification.addSub(InputData.parameterInputFactory("initialSeed", contentType=InputTypes.IntegerType))
 
     return inputSpecification
