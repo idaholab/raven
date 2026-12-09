@@ -1,0 +1,6 @@
+{"scopeName": "text.xml.raven", "name": "RAVEN input", "patterns": [
+  {"include": "#reference"}, {"include": "#entityHead"}, {"include": "text.xml"}],
+ "repository": {
+  "reference": {"comment": "class/type references are highlighted as links", "match": "(<)(\\w+)(\\s+class=\"[^\"]*\"\\s+type=\"[^\"]*\"\\s*>)([^<]*)(</\\2>)",
+   "captures": {"1": {"name": "punctuation.definition.tag.xml"}, "2": {"name": "entity.name.tag.xml"}, "3": {"name": "meta.tag.xml"}, "4": {"name": "variable.other.reference.raven markup.underline"}, "5": {"name": "meta.tag.xml"}}},
+  "entityHead": {"comment": "the name of an entity", "match": "(\\bname=)(\"[^\"]*\")", "captures": {"1": {"name": "entity.other.attribute-name.xml"}, "2": {"name": "entity.name.function.raven"}}}}}
