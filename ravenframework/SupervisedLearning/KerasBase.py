@@ -695,9 +695,6 @@ class KerasBase(SupervisedLearning):
         (e.g. used for norm constraints or value constraints for layer weights). The function must take as input the
         unprojected variable and must return the projected variable (which must have the same shape).
         Constraints are not safe to use when doing asynchronous distributed training"""))
-    layerInput.addSub(InputData.parameterInputFactory('dilation_rate',contentType=InputTypes.IntegerOrIntegerTupleType,
-        descr=r"""An integer or tuple/list of 2 integers, specifying the dilation rate to use for dilated convolution.
-        Currently, specifying any dilation_rate value != 1 is incompatible with specifying any strides value != 1."""))
     inputSpecification.addSub(layerInput,InputData.Quantity.zero_to_infinity)
     ###########################
     #  Conv2DTranspose Layers: Transposed convolution layer (sometimes called Deconvolution)

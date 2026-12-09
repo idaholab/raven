@@ -67,10 +67,7 @@ class AdaptiveSparseGrid(SparseGridCollocation, AdaptiveSampler):
     inputSpecification.addSub(InputData.parameterInputFactory("logFile"))
     inputSpecification.addSub(InputData.parameterInputFactory("maxRuns", contentType=InputTypes.IntegerType))
 
-    targetEvaluationInput = InputData.parameterInputFactory("TargetEvaluation", contentType=InputTypes.StringType)
-    targetEvaluationInput.addParam("type", InputTypes.StringType)
-    targetEvaluationInput.addParam("class", InputTypes.StringType)
-    inputSpecification.addSub(targetEvaluationInput)
+    # <TargetEvaluation> comes from the AdaptiveSampler base spec
 
     return inputSpecification
 

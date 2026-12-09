@@ -62,15 +62,7 @@ class DynamicEventTree(Grid):
     inputSpecification.addParam("maxSimulationType", InputTypes.FloatType)
     inputSpecification.addParam("removeXmlBranchInfo", InputTypes.StringType)
 
-    oldSub = inputSpecification.popSub("Distribution")
-    newDistributionInput = InputData.parameterInputFactory("Distribution", baseNode=oldSub)
-    gridInput = InputData.parameterInputFactory("grid", contentType=InputTypes.StringType)
-    gridInput.addParam("type", InputTypes.StringType)
-    gridInput.addParam("construction", InputTypes.StringType)
-    gridInput.addParam("steps", InputTypes.IntegerType)
-
-    newDistributionInput.addSub(gridInput)
-    inputSpecification.addSub(newDistributionInput)
+    # <variable> and <Distribution> already have a <grid> from the Grid spec
 
     #Strict mode off because basically this allows things to be passed to
     # sub Samplers, which will be checked later.

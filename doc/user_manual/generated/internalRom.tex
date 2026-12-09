@@ -2038,11 +2038,6 @@ Example:
             either ``input'' or ``output''.
       \end{itemize}
 
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
-  \default{time}
-
     \item \xmlNode{saveResiduals}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
       If the residual of each algorithm in the SyntheticHistory model should be saved in the ROM
       metadata. This can significantly inflate the size of the metadata file, if saved.
@@ -3077,11 +3072,6 @@ Example:
             either ``input'' or ``output''.
       \end{itemize}
 
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
-  \default{time}
-
     \item \xmlNode{saveResiduals}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
       If the residual of each algorithm in the SyntheticHistory model should be saved in the ROM
       metadata. This can significantly inflate the size of the metadata file, if saved.
@@ -3950,8 +3940,8 @@ Example:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that is non-decreasing in
+      the input HistorySet.
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -4134,11 +4124,6 @@ Example:
           \item \xmlAttr{type}: \xmlDesc{[input, output], required},
             either ``input'' or ``output''.
       \end{itemize}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that is non-decreasing in
-      the input HistorySet.
-  \default{time}
 
     \item \xmlNode{correlate}: \xmlDesc{comma-separated strings},
       indicates the listed variables                                                    should be
@@ -4518,8 +4503,8 @@ General ARMA Example:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -4703,11 +4688,6 @@ General ARMA Example:
             either ``input'' or ``output''.
       \end{itemize}
 
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
-
     \item \xmlNode{numberExpTerms}: \xmlDesc{integer},
       the number of exponential terms to be used ($N$ above)
   \default{3}
@@ -4825,8 +4805,8 @@ Example to export the coefficients of trained PolyExponential ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -5014,11 +4994,6 @@ Example to export the coefficients of trained PolyExponential ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -5254,8 +5229,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -5443,11 +5418,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -5753,8 +5723,8 @@ Example to export the coefficients of trained DMDC ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -5942,11 +5912,6 @@ Example to export the coefficients of trained DMDC ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -6207,8 +6172,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -6396,11 +6361,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -6651,8 +6611,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -6840,11 +6800,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -7090,8 +7045,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -7279,11 +7234,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -7504,8 +7454,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -7693,11 +7643,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -7925,8 +7870,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -8114,11 +8059,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -8363,8 +8303,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -8552,11 +8492,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -8782,8 +8717,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -8971,11 +8906,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -9234,8 +9164,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -9423,11 +9353,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -9685,8 +9610,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -9874,11 +9799,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -10144,8 +10064,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -10333,11 +10253,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -10540,8 +10455,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -10729,11 +10644,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:
@@ -10936,8 +10846,8 @@ Example to export the coefficients of trained DMD ROM:
       \ref{subsec:stepRomTrainer}).
 
     \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      If a time-dependent ROM is requested, please specifies the pivot         variable (e.g. time,
-      etc) used in the input HistorySet.
+      defines the pivot variable (e.g., time) that represents the
+      independent monotonic variable
   \default{time}
 
     \item \xmlNode{featureSelection}:
@@ -11125,11 +11035,6 @@ Example to export the coefficients of trained DMD ROM:
       Whether this instance should be light or not. A light instance uses
       less memory since it caches a smaller number of resources.
   \default{False}
-
-    \item \xmlNode{pivotParameter}: \xmlDesc{string},
-      defines the pivot variable (e.g., time) that represents the
-      independent monotonic variable
-  \default{time}
 
     \item \xmlNode{reductionMethod}: \xmlDesc{[svd, correlation\_matrix, randomized\_svd]},
       the type of method used for the dimensionality reduction.Available are:

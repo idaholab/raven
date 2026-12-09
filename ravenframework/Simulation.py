@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from .BaseClasses import MessageUser
+from . import MessageHandler
 from . import Steps
 from . import DataObjects
 from . import Files
@@ -228,8 +229,10 @@ class Simulation(MessageUser):
       if module.factory.returnInputParameter:
         spec.addSub(module.returnInputParameter())
       else:
+        # expected: these entities are still read from raw XML, so their block is faked below
         toFake.append(moduleName)
-        print(f"WARNING: missing returnInputParameter for {module}")
+        MessageHandler.getHandler().message('Simulation', f'"{moduleName}" has no InputData spec yet; '
+                                              'using a free-form placeholder for it', 'DEBUG', 'debug')
     #XXX these should be handled by InputData, instead of faked.
     for moduleName in toFake:
       fakeSub = InputData.parameterInputFactory(moduleName,

@@ -75,15 +75,8 @@ class LimitSurfaceSearch(AdaptiveSampler):
     thresholdInput = InputData.parameterInputFactory("threshold", contentType=InputTypes.FloatType)
     inputSpecification.addSub(thresholdInput)
 
-    romInput = InputData.parameterInputFactory("ROM", contentType=InputTypes.StringType)
-    romInput.addParam("type", InputTypes.StringType)
-    romInput.addParam("class", InputTypes.StringType)
-    inputSpecification.addSub(romInput)
-
-    targetEvaluationInput = InputData.parameterInputFactory("TargetEvaluation", contentType=InputTypes.StringType)
-    targetEvaluationInput.addParam("type", InputTypes.StringType)
-    targetEvaluationInput.addParam("class", InputTypes.StringType)
-    inputSpecification.addSub(targetEvaluationInput)
+    # <ROM> comes from the Sampler base spec
+    # <TargetEvaluation> comes from the AdaptiveSampler base spec
 
     functionInput = InputData.parameterInputFactory("Function", contentType=InputTypes.StringType)
     functionInput.addParam("type", InputTypes.StringType)

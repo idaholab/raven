@@ -51,10 +51,7 @@ class SparseGridCollocation(Grid):
     inputSpecification.addParam("parallel", InputTypes.StringType)
     inputSpecification.addParam("outfile", InputTypes.StringType)
 
-    romInput = InputData.parameterInputFactory("ROM", contentType=InputTypes.StringType)
-    romInput.addParam("type", InputTypes.StringType)
-    romInput.addParam("class", InputTypes.StringType)
-    inputSpecification.addSub(romInput)
+    # <ROM> comes from the Sampler base spec
 
     return inputSpecification
 
