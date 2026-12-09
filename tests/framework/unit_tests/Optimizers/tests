@@ -142,6 +142,14 @@
     type = 'PyTest'
     input = 'test_survivor_selectors_pytest.py'
   [../]
+  [./pytestGaResolveNewGenerationColumnAlignment]
+    type = 'PyTest'
+    input = 'test_resolve_new_generation_column_alignment_pytest.py'
+  [../]
+  [./pytestMogaPopulationCacheDuplicateChromosome]
+    type = 'PyTest'
+    input = 'test_mogai_population_cache_duplicate_chromosome_pytest.py'
+  [../]
 
   # RavenSampled: checkpoint / dedup / fitness normalization
   [./testCheckpoint]
