@@ -70,7 +70,7 @@ The metrics available in RAVEN can be categorized into several main classes:
   \item \textbf{Other metric}, such as \xmlString{DTW}.
 \end{itemize}
 
-The valid \textbf{MetricID}s are: \xmlAttr{SKL}, \xmlAttr{ScipyMetric}, \xmlAttr{DTW}, \xmlAttr{CDFAreaDifference}, \xmlAttr{PDFCommonArea}, and \xmlAttr{DSS}. This XML node requires the following attributes:
+The valid \textbf{MetricID}s are: \xmlAttr{SKL}, \xmlAttr{ScipyMetric}, \xmlAttr{DTW}, \xmlAttr{CDFAreaDifference}, \xmlAttr{PDFCommonArea}, \xmlAttr{DSS}, and \xmlAttr{StatsTestMetric}. This XML node requires the following attributes:
 \begin{itemize}
   \item \xmlAttr{name}, \xmlDesc{required string attribute}, user-defined name of this metric. \nb As with other
     objects, this name can be used to refer to this specific entity from other input blocks in the XML.
@@ -614,6 +614,62 @@ An example of DSS  defined in RAVEN is provided below:
   <Metrics>
     ...
     <Metric name="example" subType="DSS">
+    </Metric>
+    ...
+  </Metrics>
+  ...
+</Simulation>
+\end{lstlisting}
+
+\subsection{Statistical Tests}
+\label{subsection:StatsTestMetric}
+The \xmlAttr{StatsTestMetric} judges how well a synthetic time series, such as the output of an ARMA
+ROM, matches a historical one, with a statistical test. The metric is the test's p-value: a small
+p-value (for example below 0.05) is evidence that the two series differ. It is used in the
+\xmlNode{PostProcessor} of \xmlAttr{subType} \xmlString{Metric}, with the historical series in
+\xmlNode{Features} and the synthetic one in \xmlNode{Targets}, both from HistorySets of the same length.
+It returns one value per realization, aggregated by the PostProcessor's \xmlNode{multiOutput}
+(\xmlString{mean}, \xmlString{max} or \xmlString{min}).
+
+The \xmlNode{Metric} block accepts:
+\begin{itemize}
+  \item \xmlNode{metricType}, \xmlDesc{string, required}, the comparison and the test, as
+    \xmlString{comparison|test}. The comparison is one of:
+    \begin{itemize}
+      \item \xmlString{full}: the whole series;
+      \item \xmlString{segment}: consecutive segments of \xmlNode{segmentLength} values, compared pairwise;
+      \item \xmlString{interval}: the series by stride, every \xmlNode{segmentLength}-th value, compared
+        offset by offset (with 24 on hourly data, each hour of the day is compared across days);
+      \item \xmlString{segmentSum}: the sums of consecutive segments (for example daily totals of hourly data).
+    \end{itemize}
+    For \xmlString{segment} and \xmlString{interval} the series match only if every segment does, so
+    the metric is the smallest p-value over the $k$ segments, Bonferroni-adjusted: $\min(1, k\,p_{\min})$.
+    The adjustment keeps it a valid p-value; the raw smallest of many p-values is small by chance.
+    The test is one of:
+    \begin{itemize}
+      \item \xmlString{fTest}: one-way ANOVA F-test, equal means;
+      \item \xmlString{ksTest}: two-sample Kolmogorov-Smirnov test, equal distributions;
+      \item \xmlString{chiSquare}: two-sample chi-square test of homogeneity, equal distributions; both
+        samples are binned on a shared histogram of \xmlNode{bins} bins.
+    \end{itemize}
+  \item \xmlNode{segmentLength}, \xmlDesc{integer, required unless the comparison is \xmlString{full}},
+    the number of values in each segment, or the stride for \xmlString{interval}. Every value is used:
+    for \xmlString{segment} and \xmlString{segmentSum}, if the series length is not a multiple, a last
+    segment of the final \xmlNode{segmentLength} values overlaps the one before it; for
+    \xmlString{interval}, the offsets an incomplete last cycle reaches get one more value.
+  \item \xmlNode{bins}, \xmlDesc{integer, optional, default 10}, the number of histogram bins for
+    \xmlString{chiSquare} (at least 2); not used by the other tests.
+\end{itemize}
+
+An example of the metric defined in RAVEN is provided below:
+\begin{lstlisting}[style=XML]
+<Simulation>
+  ...
+  <Metrics>
+    ...
+    <Metric name="dailyKS" subType="StatsTestMetric">
+      <metricType>segment|ksTest</metricType>
+      <segmentLength>24</segmentLength>
     </Metric>
     ...
   </Metrics>

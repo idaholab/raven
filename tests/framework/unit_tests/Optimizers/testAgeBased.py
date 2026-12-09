@@ -122,7 +122,7 @@ for i in range(np.shape(offspring)[0]):
   rlz.append(xr.Dataset.from_dict(d))
 rlz = xr.concat(rlz,dim='data')
 
-newPop2,newFit2,newAge2,popObjVal2,_ = ageBased(rlz,
+newPop2,newFit2,newAge2,popObjVal2,_,_ = ageBased(rlz,
                                               age=popAge,
                                               popSize=np.shape(population)[0],
                                               variables=optVars,
