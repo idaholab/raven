@@ -164,6 +164,7 @@ ROM/TimeSeries/ARMA/ZeroFilterDiscontinuous/arma.pk
 Optimizers/GeneticAlgorithms/continuous/unconstrained/ZDT1_plots/
 Optimizers/GeneticAlgorithms/discrete/constrained/Multi_MinwoReplacement_conplots/
 ROM/FeatureSelection/data/ReducedSpaceDMDcROM
+ROM/FeatureSelection/data/ReducedSpaceDMDcROMScoringOnlyOutput
 VariablesFunctionsSamplersOptimizers/InterdependentVariableFunctions/sim_py_MC/
 VariablesFunctionsSamplersOptimizers/RedundantInputs/sim_py_MC/
 VariablesFunctionsSamplersOptimizers/RedundantInputs/sim_py_SC/
