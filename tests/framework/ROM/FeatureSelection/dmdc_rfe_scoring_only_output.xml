@@ -27,7 +27,7 @@
 
   <Files>
     <Input name="TrainDataFile">./DMDcTrainingData/reduced.csv</Input>
-    <Input name="ReducedSpaceDMDcROM" type="">ReducedSpaceDMDcROM</Input>
+    <Input name="ReducedSpaceDMDcROM" type="">ReducedSpaceDMDcROMScoringOnlyOutput</Input>
   </Files>
 
   <Models>
