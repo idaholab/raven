@@ -33,12 +33,13 @@ def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, 
     @ In, offspringFitVals, xr.Dataset, fitness of offspring
     @ In, minObjVals, list, minimization-space objective values of offspring
     @ In, constraintVals, xr.DataArray, constraint values of the offspring
-    @ Out, None (updates self.population and self.pop* variables)
+    @ Out, None (updates self.population, self.pop* variables, and self.popOffspringRowIdx)
   """
   if self.counter > 1:
     # constraint rows travel with their individuals, so popConstraintVals stays aligned with population
     self.population, self.popFitVals, \
-    self.popAges, self.popMinObjVals, self.popConstraintVals = self._survivorSelectionInstance(
+    self.popAges, self.popMinObjVals, self.popConstraintVals, \
+    self.popOffspringRowIdx = self._survivorSelectionInstance(
         age=self.popAges,
         variables=list(self.toBeSampled),
         population=self.population,
@@ -51,10 +52,11 @@ def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, 
         offspringConstraintVals=constraintVals
     )
   else:
-    # First generation: offspring becomes the current population
+    # First generation: offspring becomes the current population, row i of rlz for every survivor
     self.population = offspring
     self.popFitVals = offspringFitVals
     baseObj = minObjVals[0] if isinstance(minObjVals, list) and len(minObjVals) > 0 else rlz[self._objectiveVar[0]].data
     self.popMinObjVals = list(np.atleast_1d(baseObj))
     self.popAges = [0] * len(offspring)
     self.popConstraintVals = constraintVals
+    self.popOffspringRowIdx = list(range(len(offspring)))

@@ -81,6 +81,10 @@ def ageBased(newRlz,**kwargs):
     @ Out, newAge, list, Ages of each chromosome in the new population.
     @ Out, newMinObjVals, list, minimization-space objective values aligned with newPop
     @ Out, newConstraintVals, xr.DataArray or None, constraint values aligned with newPop (None if unconstrained)
+    @ Out, newOffspringRowIdx, list, for each row of newPop: the offspring's row index into this
+          generation's rlz (RAVEN_sample_ID order), or None for a carried-over parent. Lets the
+          solution export source per-individual output columns from the same row that produced
+          each survivor, instead of an unrelated row (see GeneticAlgorithm._resolveNewGeneration).
   """
   popSize = np.shape(kwargs['population'])[0]
   if ('age' not in kwargs.keys() or kwargs['age'] is None):
@@ -110,12 +114,14 @@ def ageBased(newRlz,**kwargs):
   newAge = [popAge[idx] + 1 for idx in order]
   newMinObjVals = parentObj[order].copy()
   newCons = parentCons[order].copy() if parentCons is not None else None
+  newOffspringRowIdx = [None] * popSize  # carried-over parents have no rlz row this generation
   # The last nOffspring slots get the offspring, listed in reverse order (offspring 0 goes last).
   replaced = slice(-1, -nOffspring-1, -1)
   newPop[replaced] = offspring
   newFitVals[replaced] = np.squeeze(offspringFitVals)
   newAge[-1:-nOffspring-1:-1] = [0]*nOffspring
   newMinObjVals[replaced] = offspringObj
+  newOffspringRowIdx[-1:-nOffspring-1:-1] = list(range(nOffspring))
   if newCons is not None and offspringCons is not None:
     newCons[replaced] = offspringCons
   # converting back to DataArrays
@@ -127,7 +133,8 @@ def ageBased(newRlz,**kwargs):
   newFitValsDS[kwargs['objVar']] = xr.DataArray(newFitVals,
                                dims=['chromosome'],
                                coords={'chromosome':np.arange(np.shape(newFitVals)[0])})
-  return newPop,newFitValsDS,newAge,list(newMinObjVals),_constraintArray(newCons, kwargs.get('offspringConstraintVals'))
+  return (newPop, newFitValsDS, newAge, list(newMinObjVals),
+          _constraintArray(newCons, kwargs.get('offspringConstraintVals')), newOffspringRowIdx)
 
 
 # @profile
@@ -151,6 +158,10 @@ def fitnessBased(newRlz,**kwargs):
     @ Out, newAge, list, Ages of each chromosome in the new population.
     @ Out, newMinObjVals, list, minimization-space objective values aligned with newPop
     @ Out, newConstraintVals, xr.DataArray or None, constraint values aligned with newPop (None if unconstrained)
+    @ Out, newOffspringRowIdx, list, for each row of newPop: the offspring's row index into this
+          generation's rlz (RAVEN_sample_ID order), or None for a carried-over parent. Lets the
+          solution export source per-individual output columns from the same row that produced
+          each survivor, instead of an unrelated row (see GeneticAlgorithm._resolveNewGeneration).
   """
   def _toNumericArray(values, defaultSize):
     """
@@ -216,6 +227,9 @@ def fitnessBased(newRlz,**kwargs):
   parentCons = _constraintRows(kwargs.get('popConstraintVals'), popSize)
   offspringCons = _constraintRows(kwargs.get('offspringConstraintVals'), len(offspringFitVals))
   newCons = np.concatenate([parentCons, offspringCons])[selected] if parentCons is not None and offspringCons is not None else None
+  # idx < popSize is a carried-over parent (no rlz row this generation); idx >= popSize is
+  # offspring row (idx - popSize) in this generation's rlz, by construction of combinedPopulation above.
+  newOffspringRowIdx = [idx - popSize if idx >= popSize else None for idx in selected]
 
   newPopArray = xr.DataArray(newPopSorted,
                                     dims=['chromosome','Gene'],
@@ -225,7 +239,8 @@ def fitnessBased(newRlz,**kwargs):
   newFitValsDS[objVar] = xr.DataArray(newFitVals,
                                       dims=['chromosome'],
                                       coords={'chromosome': np.arange(np.shape(newFitVals)[0])})
-  return newPopArray, newFitValsDS, newAge, newMinObjVals, _constraintArray(newCons, kwargs.get('offspringConstraintVals'))
+  return (newPopArray, newFitValsDS, newAge, newMinObjVals,
+          _constraintArray(newCons, kwargs.get('offspringConstraintVals')), newOffspringRowIdx)
 
 # @profile
 def rankNcrowdingBased(**kwargs):

@@ -26,6 +26,7 @@ from .CDFAreaDifference import CDFAreaDifference
 from .PDFCommonArea import PDFCommonArea
 from .ScipyMetric import ScipyMetric
 from .DSS import DSS
+from .StatsTestMetric import StatsTestMetric
 
 factory = EntityFactory('Metrics')
 factory.registerAllSubtypes(MetricInterface)

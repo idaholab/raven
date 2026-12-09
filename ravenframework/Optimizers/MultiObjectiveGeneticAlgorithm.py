@@ -83,8 +83,9 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       self.multiBestRank, np.ndarray or None, ranks of the retained best (rank-1) points.
       self.multiBestCD, np.ndarray or None, crowding distances of the retained best points.
       self.multiBestOutputs, dict or None, cached non-decision/non-objective outputs for the best points.
-      self._populationCache, dict, maps a chromosome key (tuple) to a dict of its evaluated outputs,
-        preserving full evaluation data for survivors across generations.
+      self._populationCache, dict, maps a chromosome key (tuple) to a LIST (queue) of that
+        chromosome's evaluated-output dicts -- one per individual sharing that chromosome, so
+        duplicate chromosomes don't collide (see _cacheEvaluations).
     @ Out, None.
     """
     super().__init__()
@@ -411,7 +412,9 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
 
   def _cacheEvaluations(self, dataset):
     """
-      Store raw evaluation outputs so survivors keep full data across generations.
+      Store raw evaluation outputs so survivors keep full data across generations. Appends to a
+      per-chromosome QUEUE rather than overwriting one dict entry, so individuals that share an
+      identical chromosome but have distinct stochastic outputs don't collide on the last one cached.
       @ In, dataset, xr.Dataset, collection of evaluated chromosomes for this batch
       @ Out, None
     """
@@ -429,29 +432,33 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       key = self._buildChromosomeKey(entry)
       if key is None:
         continue
-      self._populationCache[key] = entry
+      self._populationCache.setdefault(key, []).append(entry)
 
   def _prunePopulationCache(self):
     """
-      Keep only the cached outputs of the current population. Survivors are drawn from the current
-      population and the new offspring (cached right after this call), and the Pareto archive keeps its
-      own copy of its members' outputs, so every other entry is no longer needed; without pruning the
-      cache grows with every evaluated chromosome of the run.
+      Keep only the cached outputs actually needed by the current population; without pruning the
+      cache grows with every evaluated chromosome of the run. Keeps up to as many queued entries
+      per chromosome key as that chromosome occurs in the current population, trimming only the
+      excess rather than collapsing duplicates to one.
       @ In, None
       @ Out, None
     """
     if not self._populationCache or self.population is None:
       return
-    keep = set()
+    neededCounts = {}
     for index in range(self.population.sizes.get('chromosome', 0)):
       key = self._buildChromosomeKey(self._chromosomeDictFromPopulation(self.population, index))
       if key is not None:
-        keep.add(key)
-    self._populationCache = {key: entry for key, entry in self._populationCache.items() if key in keep}
+        neededCounts[key] = neededCounts.get(key, 0) + 1
+    self._populationCache = {
+        key: entries[:neededCounts[key]]
+        for key, entries in self._populationCache.items() if key in neededCounts}
 
   def _retrieveCachedOutputs(self, geneValues, dataset=None):
     """
       Fetch cached outputs for the given chromosome, optionally falling back to a dataset search.
+      Claims (pops) one queued entry per call when multiple are queued, so individuals sharing a
+      chromosome each get a distinct evaluation instead of all reading back the same one.
       @ In, geneValues, dict, decision-variable values identifying the chromosome
       @ In, dataset, xr.Dataset or None, optional search space for fallback matching
       @ Out, outputs, dict, cached outputs (may be empty)
@@ -461,18 +468,22 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       return {}
     if self._populationCache is None:
       self._populationCache = {}
-    if key not in self._populationCache and isinstance(dataset, xr.Dataset):
+    queue = self._populationCache.get(key)
+    if not queue and isinstance(dataset, xr.Dataset):
       sampleDim = 'RAVEN_sample_ID'
       if sampleDim in dataset.dims:
         count = dataset.sizes.get(sampleDim, 0)
         for idx in range(count):
           entry = self._sampleToEntry(dataset.isel({sampleDim: idx}))
           if self._buildChromosomeKey(entry) == key:
-            self._populationCache[key] = entry
+            queue = self._populationCache.setdefault(key, [])
+            queue.append(entry)
             break
-    cached = self._populationCache.get(key)
-    if cached is None:
+    if not queue:
       return {}
+    # Peek (don't pop) when only one entry remains, so a carried-over parent looked up across
+    # many generations keeps returning its own entry instead of being exhausted after one call.
+    cached = queue.pop(0) if len(queue) > 1 else queue[0]
     return {var: (val.copy() if isinstance(val, np.ndarray) else val) for var, val in cached.items()}
 
   def _chromosomeDictFromPopulation(self, population, index):
