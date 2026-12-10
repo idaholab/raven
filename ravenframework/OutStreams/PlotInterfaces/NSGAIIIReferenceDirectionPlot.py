@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives
+from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives, uniqueGenerationRows
 from ...utils import InputData, InputTypes
 
 
@@ -136,9 +136,10 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
         self.raiseAWarning(f'No samples with rank {self.rank} in generation {generation}; falling back to full generation.')
         subset = df[df[self.index] == generation]
 
+    subset = uniqueGenerationRows(subset, self._identityColumns(df))
     values = subset[self.objectives].to_numpy(dtype=float)
     normalized = normalizeObjectives(values)
-    population = self.population or int(df[df[self.index] == generation].shape[0])
+    population = self.population or int(uniqueGenerationRows(df[df[self.index] == generation], self._identityColumns(df)).shape[0])
     population = max(population, normalized.shape[0])
     referenceDirs, simplexDirs = generateReferenceDirections(len(self.objectives), population)
     assoc, _ = associatePoints(normalized, referenceDirs)
@@ -159,7 +160,14 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
                                   edgecolors='k', linewidths=0.3)
       cbar = fig.colorbar(scatter, ax=axSimplex, fraction=0.046, pad=0.04)
       cbar.set_label('# samples in niche')
-    axSimplex.scatter(refXY[0], refXY[1], marker='^', s=30, facecolors='none', edgecolors='tab:red', linewidths=0.8)
+    axSimplex.scatter(refXY[0], refXY[1], marker='^', s=30, facecolors='none', edgecolors='tab:red', linewidths=0.8,
+                      label='Reference direction')
+    if pointXY[0].size:
+      # proxy handle: the sample markers are coloured by niche count, so the legend shows the shape only
+      axSimplex.scatter([], [], marker='o', s=45, color=plt.get_cmap('viridis')(0.5), edgecolors='k', linewidths=0.3,
+                        label='Sample (colour: # samples in its niche)')
+    # the simplex's upper-left and upper-right are empty (outside the triangle), so the legend never covers data
+    axSimplex.legend(loc='upper left', fontsize=8, frameon=False, borderaxespad=0.0)
     axSimplex.set_title(f'Generation {generation} (rank {self.rank or "all"})')
     axSimplex.text(0.02, -0.08, f'Active directions: {coverage}/{len(referenceDirs)}', transform=axSimplex.transAxes)
 
@@ -178,6 +186,19 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     filename = self._createFilename(defaultName=f'{self.name}.png')
     fig.savefig(filename, dpi=150)
     plt.close(fig)
+
+  def _identityColumns(self, df):
+    """
+      Columns that identify one individual: the objectives, plus every gene column the source has
+      (all columns other than the objectives, the index and the optimizer's bookkeeping columns).
+      @ In, df, pandas.DataFrame, the source data
+      @ Out, columns, list, identifying column names
+    """
+    bookkeeping = {self.index, 'accepted', 'rank', 'CD', 'age', 'trajID', 'iteration', 'rejectReason',
+                   'modelRuns', 'prefix', 'fitness', 'ConstraintEvaluation'}
+    genes = [c for c in df.columns if c not in bookkeeping and c not in self.objectives
+             and not str(c).startswith(('fitness', 'ConstraintEvaluation'))]
+    return list(self.objectives) + genes
 
   def _selectGeneration(self, df):
     """

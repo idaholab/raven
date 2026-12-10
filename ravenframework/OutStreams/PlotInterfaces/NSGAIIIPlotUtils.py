@@ -18,6 +18,18 @@ from math import comb
 import numpy as np
 
 
+def uniqueGenerationRows(subset, columns):
+  """
+    Keep one row per individual of a generation. The optimizer exports the last generation twice
+    (once as "accepted", once as "final"), so counting every row would double each niche.
+    @ In, subset, pandas.DataFrame, rows of one generation
+    @ In, columns, list, columns that identify an individual (objectives, plus genes when present)
+    @ Out, unique, pandas.DataFrame, the rows with duplicates on `columns` removed (first kept)
+  """
+  present = [c for c in columns if c in subset.columns]
+  return subset.drop_duplicates(subset=present) if present else subset
+
+
 def generateReferenceDirections(numObjectives, populationSize):
   """Replicates the simplex-lattice reference direction generator used in NSGA-III."""
   def latticePoints(m, divisions):

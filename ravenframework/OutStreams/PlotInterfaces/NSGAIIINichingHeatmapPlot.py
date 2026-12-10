@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives
+from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives, uniqueGenerationRows
 from ...utils import InputData, InputTypes
 
 
@@ -130,7 +130,7 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     if self.maxGenerations is not None and len(generations) > self.maxGenerations:
       generations = generations[-self.maxGenerations:]
 
-    population = self.population or int(df[df[self.index] == generations[-1]].shape[0])
+    population = self.population or int(uniqueGenerationRows(df[df[self.index] == generations[-1]], list(self.objectives)).shape[0])
     population = max(population, 1)
     referenceDirs, _ = generateReferenceDirections(len(self.objectives), population)
 
@@ -144,6 +144,8 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
         subset = subset[subset['rank'] == self.rank]
         if subset.empty:
           continue
+      # the last generation is exported twice ("accepted" and "final"): count each individual once
+      subset = uniqueGenerationRows(subset, list(self.objectives))
       normalized = normalizeObjectives(subset[self.objectives].to_numpy(dtype=float))
       assoc, _ = associatePoints(normalized, referenceDirs)
       counts = np.bincount(assoc, minlength=referenceDirs.shape[0])

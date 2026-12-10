@@ -114,6 +114,55 @@ def test_niching_fills_requested_slots_and_balances():
   assert all(idx in distanceCache for idx in selected)
 
 
+def test_niching_does_not_recount_earlier_front_survivors():
+  """
+    Deb & Jain (2014) Algorithm 4: rho starts from the earlier-front niche counts as passed in. The
+    handler must not re-associate selectedIndices on top of nicheCounts (that counted each earlier
+    survivor twice). Here one earlier survivor sits on direction 0 and two slots remain: the correct
+    rho = [1, 0, 0] picks the direction-1 candidate first, then (rho tie at 1 between directions 0 and
+    1, lowest index wins) the closest direction-0 candidate, index 4. The doubled rho = [2, 0, 0]
+    would instead take a second direction-1 candidate, index 2.
+  """
+  nicher = nichingReturnInstance(CALLER, 'referencePointDeterministic')
+  refs = np.array([[1.0, 0.0], [0.5, 0.5], [0.0, 1.0]])
+  normalized = np.array([[1.0, 0.01], [0.5, 0.49], [0.52, 0.5], [0.97, 0.05], [0.95, 0.02]])
+  earlier = [0]
+  assocEarlier, _ = perpendicular(CALLER, normalized[earlier], refs)
+  nicheCounts = np.bincount(assocEarlier, minlength=len(refs))
+  assert nicheCounts.tolist() == [1, 0, 0]
+  selected, _, countsUpdate = nicher(
+      CALLER, front=[1, 2, 3, 4], slots=2, normalized=normalized, selectedIndices=earlier,
+      nicheCounts=nicheCounts, referenceDirections=refs, associate=perpendicular)
+  assert selected == [1, 4]
+  assert countsUpdate.tolist() == [1, 1, 0]
+  assert nicheCounts.tolist() == [1, 0, 0]  # the caller's counts are not mutated
+
+
+def test_reference_point_survival_uses_minimization_space():
+  """
+    NSGA-III survival must see minimization-space objectives ("max" negated). For min f1 / max f2
+    the Pareto front f1 = f2 normalizes onto the simplex from (0, 1) to (1, 0) only in minimization
+    space; in user sign the ideal point lands on the worst f2 and the front collapses onto the
+    diagonal (0, 0)-(1, 1), so association no longer spreads it across the reference directions.
+  """
+  f = np.linspace(0.0, 1.0, 5)
+  minSpace = np.c_[f, -f]
+  userSign = np.c_[f, f]
+  normalizedMin = noNormalization(CALLER, minSpace)
+  normalizedUser = noNormalization(CALLER, userSign)
+  assert np.allclose(normalizedMin.sum(axis=1), 1.0)         # on the simplex
+  assert np.allclose(normalizedUser[:, 0], normalizedUser[:, 1])  # reflected onto the diagonal
+  refs = dasDennis(CALLER, 2, 5)
+  assocMin, _ = perpendicular(CALLER, normalizedMin, refs)
+  assert len(set(assocMin.tolist())) == len(f)                # one niche per front point
+  # NSGAIII._processGeneration must hand survival the minimization-space values, not the
+  # objMult-flipped user-sign ones used for ranking.
+  import inspect
+  from ravenframework.Optimizers import NSGAIII
+  source = inspect.getsource(NSGAIII.NSGAIII._processGeneration)
+  assert '_referencePointSurvival(combinedMinSpaceObjVals' in source
+
+
 def test_unknown_type_raises_for_each_family():
   """Each family's returnInstance raises a clear IOError on an unknown operator name."""
   for returnInstance in (referenceDirectionReturnInstance, normalizationReturnInstance,

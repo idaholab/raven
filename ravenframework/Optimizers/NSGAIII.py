@@ -218,20 +218,21 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     self._referenceDirections = self._referenceDirectionInstance(self, numObjectives, self._populationSize)
     self._referenceDirectionsKey = key
 
-  def _referencePointSurvival(self, combinedExternalObjVals, combinedRanks):
+  def _referencePointSurvival(self, combinedMinSpaceObjVals, combinedRanks):
     """
       NSGA-III survivor selection: fill slots front by front; on the splitting front, normalize,
       associate with reference directions, and niche-select. Returns the survivor indices (into the
       combined population) and a per-survivor distance (perpendicular distance for niched survivors,
       0.0 for members of fully accepted fronts) that is stored in the crowding-distance slot.
-      @ In, combinedExternalObjVals, np.ndarray, (nTotal, nObjectives) external-space objective values
+      @ In, combinedMinSpaceObjVals, np.ndarray, (nTotal, nObjectives) minimization-space objective values
+        ("max" objectives already negated); normalization takes the per-objective minimum as the ideal point
       @ In, combinedRanks, np.ndarray or list, non-dominated front rank per combined individual
       @ Out, selectedIndices, np.ndarray, sorted survivor indices into the combined population
       @ Out, survivorDistances, np.ndarray, per-survivor distance aligned to selectedIndices
     """
-    numObjectives = combinedExternalObjVals.shape[1]
+    numObjectives = combinedMinSpaceObjVals.shape[1]
     self._ensureReferenceDirections(numObjectives)
-    normalized = self._normalizationInstance(self, combinedExternalObjVals)
+    normalized = self._normalizationInstance(self, combinedMinSpaceObjVals)
 
     ranks = np.asarray(combinedRanks)
     fronts = [np.where(ranks == r)[0].tolist() for r in np.unique(ranks[np.isfinite(ranks)])]
@@ -265,7 +266,7 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     selected = np.array(selected, dtype=int)
     # Safety net: if (degenerate) selection under-filled, top up by combined order.
     if selected.size < self._populationSize:
-      remaining = np.setdiff1d(np.arange(len(combinedExternalObjVals)), selected, assume_unique=False)
+      remaining = np.setdiff1d(np.arange(len(combinedMinSpaceObjVals)), selected, assume_unique=False)
       selected = np.concatenate([selected, remaining[:self._populationSize - selected.size]])
     selected = np.sort(selected[:self._populationSize])
 
@@ -316,7 +317,12 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
           epsilon=self._constraintEpsilon,
           fitVals=np.asarray(combinedFitVals, dtype=float))
 
-      selectedIndices, survivorDistances = self._referencePointSurvival(combinedExternalObjVals, combinedRanks)
+      # Ranking takes user-sign values plus minMask. Reference-point survival (ideal point, extreme
+      # points, intercepts, association) assumes every objective is minimized, so it takes the
+      # minimization-space values; the user-sign values would put the ideal point at the worst value
+      # of every "max" objective and niche on a reflected front.
+      combinedMinSpaceObjVals = np.array(list(zip(*combinedMinObjVals)), dtype=float)
+      selectedIndices, survivorDistances = self._referencePointSurvival(combinedMinSpaceObjVals, combinedRanks)
 
       self.population = xr.DataArray(combinedPop[selectedIndices],
                                      dims=['chromosome', 'Gene'],

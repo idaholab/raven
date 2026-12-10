@@ -33,7 +33,8 @@
       @ In, front, list, global indices of the splitting front's members
       @ In, slots, int, number of survivors to select from this front
       @ In, normalized, np.ndarray, (nTotal, nObjectives) normalized objectives for the whole combined pop
-      @ In, selectedIndices, list, global indices already selected from earlier (fully fitting) fronts
+      @ In, selectedIndices, list, global indices already selected from earlier (fully fitting) fronts;
+        informational only, their niche membership is already in nicheCounts
       @ In, nicheCounts, np.ndarray, (nRef,) niche counts contributed by earlier fronts (not mutated)
       @ In, referenceDirections, np.ndarray, (nRef, nObjectives) reference points
       @ In, associate, callable, association handler (caller, points, referenceDirections) -> (idx, dist)
@@ -71,16 +72,13 @@ def _niche(caller, front, slots, normalized, selectedIndices, nicheCounts,
     @ Out, countsUpdate, np.ndarray, added niche counts
   """
   numRef = len(referenceDirections)
+  # rho starts from the earlier-front niche counts exactly as passed in (Deb & Jain 2014, Algorithm 4).
+  # They already include every member of selectedIndices; re-associating those members here would
+  # count each one twice.
   rho = nicheCounts.astype(float, copy=True)
   countsUpdate = np.zeros(numRef, dtype=int)
   selected = []
   distanceCache = {}
-
-  # Reference-direction niche counts seeded by the already-selected (earlier-front) members.
-  if selectedIndices:
-    assocSelected, _ = associate(caller, normalized[selectedIndices], referenceDirections)
-    for idx in assocSelected:
-      rho[idx] += 1
 
   # Associate every member of the splitting front; group candidates by reference direction.
   assocFront, distFront = associate(caller, normalized[front], referenceDirections)
