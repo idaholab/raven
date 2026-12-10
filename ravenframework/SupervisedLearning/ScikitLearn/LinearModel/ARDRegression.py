@@ -90,9 +90,8 @@ class ARDRegression(ScikitLearnBase):
                                                  descr=r"""Whether to calculate the intercept for this model. Specifies if a constant (a.k.a. bias or intercept)
                                                   should be added to the decision function.""", default=True))
     specs.addSub(InputData.parameterInputFactory("normalize", contentType=InputTypes.BoolType,
-                                                 descr=r"""This parameter is ignored when fit_intercept is set to False. If True,
-                                                 the regressors X will be normalized before regression by subtracting the mean and
-                                                 dividing by the l2-norm.""", default=True))
+                                                 descr=r"""Deprecated: scikit-learn no longer supports this option, so it must be False (the default) or omitted.
+                                                 Setting it to True raises an error; scale the data beforehand if normalization is needed.""", default=False))
     specs.addSub(InputData.parameterInputFactory("verbose", contentType=InputTypes.BoolType,
                                                  descr=r"""Verbose mode when fitting the model.""", default=False))
     return specs
@@ -109,4 +108,6 @@ class ARDRegression(ScikitLearnBase):
                                                                'n_iter', 'normalize', 'verbose'])
     # notFound must be empty
     assert(not notFound)
+    # scikit-learn 1.5 removed "n_iter", which was renamed "max_iter" in 1.3; the RAVEN input keeps the old name
+    settings['max_iter'] = settings.pop('n_iter')
     self.initializeModel(settings)

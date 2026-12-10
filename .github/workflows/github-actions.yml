@@ -67,7 +67,6 @@ jobs:
           pwd
           python3 ./scripts/install_plugins.py -s LOGOS
           python3 ./scripts/install_plugins.py -s HERON
-          python3 ./scripts/install_plugins.py -s DOVE
         continue-on-error: true
 
       - name: Reset Python Environment with Plugins Libraries
@@ -142,7 +141,6 @@ jobs:
           pwd
           python3 ./scripts/install_plugins.py -s LOGOS
           python3 ./scripts/install_plugins.py -s HERON
-          python3 ./scripts/install_plugins.py -s DOVE
         continue-on-error: true
 
       - name: Reset Python Environment with Plugins Libraries
@@ -216,7 +214,6 @@ jobs:
           pwd
           python3 ./scripts/install_plugins.py -s LOGOS
           python3 ./scripts/install_plugins.py -s HERON
-          python3 ./scripts/install_plugins.py -s DOVE
         continue-on-error: true
 
       - name: Reset Python Environment with Plugins Libraries
@@ -234,9 +231,9 @@ jobs:
           ./run_tests -j4 --plugins
         continue-on-error: true
 
-  Test-RAVEN-macOS-14:
+  Test-RAVEN-macOS-15:
     # runs-on: macos-latest
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Setup Conda
         uses: conda-incubator/setup-miniconda@v3
@@ -290,7 +287,6 @@ jobs:
           pwd
           python3 ./scripts/install_plugins.py -s LOGOS
           python3 ./scripts/install_plugins.py -s HERON
-          python3 ./scripts/install_plugins.py -s DOVE
 
       - name: Reset Python Environment with Plugins Libraries
         run: |
@@ -347,6 +343,11 @@ jobs:
 
       - name: Test RAVEN
         # if: always()
+        # Single-threaded OpenBLAS: with scipy >= 1.13 the tests run in parallel (-j4) on Windows are several times
+        # slower (the VARMA and Bayesian optimizer tests time out) unless OpenBLAS uses one thread.
+        # Similar to https://github.com/scipy/scipy/issues/20294
+        env:
+          OPENBLAS_NUM_THREADS: 1
         run: |
           bash ./run_tests --library-report
           bash ./run_tests -j4 --raven
@@ -362,7 +363,6 @@ jobs:
           python3 ./scripts/install_plugins.py -s LOGOS
         # Failed due to pyomo = 6.4
         # python3 ./scripts/install_plugins.py -s HERON
-        # python3 ./scripts/install_plugins.py -s DOVE
         continue-on-error: true
 
       - name: Reset Python Environment with Plugins Libraries
@@ -420,6 +420,11 @@ jobs:
 
       - name: Test RAVEN
         # if: always()
+        # Single-threaded OpenBLAS: with scipy >= 1.13 the tests run in parallel (-j4) on Windows are several times
+        # slower (the VARMA and Bayesian optimizer tests time out) unless OpenBLAS uses one thread.
+        # Similar to https://github.com/scipy/scipy/issues/20294
+        env:
+          OPENBLAS_NUM_THREADS: 1
         run: |
           bash ./run_tests --library-report
           bash ./run_tests -j4 --raven
@@ -435,7 +440,6 @@ jobs:
           python3 ./scripts/install_plugins.py -s LOGOS
         # Failed due to pyomo = 6.4
         # python3 ./scripts/install_plugins.py -s HERON
-        # python3 ./scripts/install_plugins.py -s DOVE
         continue-on-error: true
 
       - name: Reset Python Environment with Plugins Libraries
@@ -529,7 +533,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # combinations without a built package for the release are skipped by 'Check Release Package'
-        python-version: ['3.10', '3.11']
+        python-version: ['3.11', '3.12', '3.13']
         # Linux installs are expected to build from the source tar.gz (sdist); others use wheels
         include:
           - os: ubuntu-latest

@@ -490,6 +490,9 @@ class SciKitLearn(unSupervisedLearning):
         try:
           tempDict[key] = ast.literal_eval(value)
         except:
+          # ast.literal_eval only knows "True"/"False", but XML inputs commonly use lower case
+          if isinstance(value, str) and value.strip().lower() in ('true', 'false'):
+            value = value.strip().lower() == 'true'
           tempDict[key] = value
       else:
         self.raiseAWarning('Ignoring unknown parameter %s to the method of type %s' % (key, SKLsubType))
@@ -1352,33 +1355,39 @@ class Scipy(unSupervisedLearning):
       @ In, None
       @ Out, None
     """
-    plt.figure()
+    # RAVEN trains this in a worker thread (SharedMemoryRunner). A pyplot figure uses the global backend,
+    # which is TkAgg when a display is available, and creating a Tk window off the main thread crashes the
+    # process on macOS. Draw on a Figure with a non-GUI canvas instead: no window, any thread, any backend.
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure()
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot()
     max_d = kwargs.pop('max_d', None)
     if max_d and 'color_threshold' not in kwargs:
       kwargs['color_threshold'] = max_d
     annotate_above = kwargs.pop('annotate_above', 0)
-    ddata = hier.hierarchy.dendrogram(*args, **kwargs)
+    ddata = hier.hierarchy.dendrogram(*args, ax=ax, **kwargs)
 
     if not kwargs.get('no_plot', False):
-      plt.title('Hierarchical Clustering Dendrogram')
-      plt.xlabel('sample index')
-      plt.ylabel('distance')
+      ax.set_title('Hierarchical Clustering Dendrogram')
+      ax.set_xlabel('sample index')
+      ax.set_ylabel('distance')
       for i, d, c in zip(ddata['icoord'], ddata['dcoord'], ddata['color_list']):
         x = 0.5 * sum(i[1:3])
         y = d[1]
         if y > annotate_above:
-          plt.plot(x, y, 'o', c=c)
-          plt.annotate("%.3g" % y, (x, y), xytext=(15, 11),
-                       textcoords='offset points',
-                       va='top', ha='center')
+          ax.plot(x, y, 'o', c=c)
+          ax.annotate("%.3g" % y, (x, y), xytext=(15, 11),
+                      textcoords='offset points',
+                      va='top', ha='center')
       if max_d:
-        plt.axhline(y=max_d, c='0.1')
+        ax.axhline(y=max_d, c='0.1')
     if 'dendFileID' in self.initOptionDict:
       title = self.initOptionDict['dendFileID'] + '.pdf'
     else:
       title = 'dendrogram.pdf'
-    plt.savefig(title)
-    plt.close()
+    fig.savefig(title)
 
   def __evaluateLocal__(self,*args, **kwargs):
     """

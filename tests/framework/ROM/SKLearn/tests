@@ -306,6 +306,9 @@
     input = 'linearRidgeRCV.xml'
     UnorderedCsv = 'data/outLinearRidgeRCV.csv'
     output = 'data/outLinearRidgeRCV.xml'
+    # rel_err is 1.0e-6 (default 1.0e-10) because the cross-validated ridge fit differs in the
+    # last digits between macOS and linux machines (about 5e-10 relative).
+    rel_err = 1.0e-6
   [../]
   [./linearPAR]
     type = 'RavenFramework'
@@ -330,9 +333,14 @@
   [./votingRegressor]
     type = 'RavenFramework'
     input = 'votingRegressor.xml'
-    csv = 'data/outVotingRegressor.csv'
     output = 'data/outVotingRegressor.xml'
-    rel_err = 1.0e-8
+    # the results on macOS differ from linux by up to 0.2% (and from the linux values to 1e-11 with scikit-learn 1.3)
+    [./csv]
+     type = OrderedCSV
+     output = 'data/outVotingRegressor.csv'
+     mac_gold = 'data/MacoutVotingRegressor.csv'
+     rel_err = 1.0e-8
+    [../]
   [../]
   [./votingRegressor_plotting]
     type = 'RavenFramework'
@@ -360,12 +368,16 @@
   [../]
   [./stackingRegressor_plotting]
     type = 'RavenFramework'
-    input = 'stackingRegressor_plotting.xml.xml'
-    csv = 'data/outStackingRegressor_plotting.csv'
+    input = 'stackingRegressor_plotting.xml'
     image = 'data/stackingRegressor_scatter-scatter-scatter-scatter-scatter.png'
     required_libraries = 'imageio'
-    skip = "require sklearn version 0.24"
-    rel_err = 0.0001
+    # image tolerance, as in the sibling *_plotting tests: plot rendering differs across platforms
+    rel_err = 0.1
+    [./csv]
+      type = OrderedCSV
+      output = 'data/outStackingRegressor_plotting.csv'
+      rel_err = 0.0001
+    [../]
   [../]
   ##############################################################################
   ## Inconsistent Results

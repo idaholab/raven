@@ -12,6 +12,7 @@
     </description>
     <revisions>
       <revision author="rollnk" date="2025-09-10">'globalSeed' tag added to node 'RunInfo' to enable backwards compatability following updates made to randomUtils.py.</revision>
+      <revision author="claude" date="2026-11-30">'n_init' set explicitly because the scikit-learn default changed in 1.4.</revision>
     </revisions>
   </TestInfo>
 
@@ -88,6 +89,9 @@
         <Features>Signal</Features>
         <SKLtype>cluster|KMeans</SKLtype>
         <n_clusters>3</n_clusters>
+        <!-- scikit-learn >= 1.4 defaults to a single k-means start (n_init='auto'), which can give a different
+             grouping depending on the platform; 10 starts is the older default -->
+        <n_init>10</n_init>
       </KDD>
     </PostProcessor>
   </Models>
