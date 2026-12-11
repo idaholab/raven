@@ -29,7 +29,6 @@
   single-objective GA or alternative multi-objective schemes.
 """
 
-from copy import deepcopy
 
 import numpy as np
 import xarray as xr
@@ -130,6 +129,11 @@ class NSGAII(MultiObjectiveGeneticAlgorithm):
     super().handleInput(paramInput)
     if not self._isMultiObjective:
       self.raiseAnError(IOError, 'NSGA-II requires at least two objectives. Use GeneticAlgorithm for single-objective problems.')
+    if self._parentSelectionType != 'tournamentSelection':
+      self.raiseAnError(IOError, 'NSGA-II currently supports only "tournamentSelection" as <parentSelection> '
+                                 '(the crowded-comparison tournament).')
+    if self._survivorSelectionType != 'rankNcrowdingBased':
+      self.raiseAnError(IOError, 'NSGA-II requires <survivorSelection> to be "rankNcrowdingBased".')
 
 
   def _crowdingNormalizationBounds(self, objectiveValues):
@@ -251,82 +255,4 @@ class NSGAII(MultiObjectiveGeneticAlgorithm):
                                       coords={'CrowdingDistance': np.arange(len(currentPopCD))})
       self.popConstraintVals = offspringConstraintVals
 
-    self.popAgesArray = np.array(self.popAges)
-
-    if not hasattr(self, 'prevPopInputs') or self.prevPopInputs is None:
-      self.prevPopInputs = None
-
-    self._collectOptPointMulti(rlz,
-                               self.population,
-                               self.popRanks,
-                               self.popCrowdingDist,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals)
-
-    self._resolveNewGeneration(traj,
-                               rlz,
-                               info,
-                               self.prevPopInputs,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals,
-                               self.popRanks,
-                               self.popCrowdingDist)
-
-    parents = self._parentSelectionInstance(self.population,
-                                            variables=list(self.toBeSampled),
-                                            fitness=self.popFitVals,
-                                            kSelection=self._kSelection,
-                                            nParents=self._nParents,
-                                            rank=self.popRanks,
-                                            crowdDistance=self.popCrowdingDist,
-                                            objVar=self._objectiveVar,
-                                            isMultiObjective=True)
-
-    childrenXover = self._crossoverInstance(parents=parents,
-                                            variables=list(self.toBeSampled),
-                                            crossoverProb=self._crossoverProb,
-                                            points=self._crossoverPoints,
-                                            distDict=self.distDict,
-                                            files=self.assemblerDict['Files']) # plugin operators (e.g. PRLO) read their data files from here
-
-    childrenMutated = self._mutationInstance(childrenXover, self.distDict, # positional: plugin mutators may name these offSprings/distDict
-                                             locs=self._mutationLocs,
-                                             mutationProb=self._effectiveMutationProb(),
-                                             variables=list(self.toBeSampled),
-                                             files=self.assemblerDict['Files'])
-
-    needsRepair = False
-    for chrom in range(min(self._nChildren, len(childrenMutated))):
-      unique = set(childrenMutated.data[chrom, :])
-      if len(childrenMutated.data[chrom, :]) != len(unique):
-        for var in self.toBeSampled:
-          if (hasattr(self.distDict[var], 'strategy') and
-              self.distDict[var].strategy == 'withoutReplacement'):
-            needsRepair = True
-            break
-      if needsRepair:
-        break
-
-    if needsRepair:
-      children = self._repairInstance(childrenMutated,
-                                      variables=list(self.toBeSampled),
-                                      distInfo=self.distDict)
-    else:
-      children = childrenMutated
-
-    children = children[:self._populationSize, :]
-
-    daChildren = xr.DataArray(children,
-                              dims=['chromosome', 'Gene'],
-                              coords={'chromosome': np.arange(np.shape(children)[0]),
-                                      'Gene': list(self.toBeSampled)})
-
-    for i in range(self.batch):
-      newRlz = {}
-      for _, var in enumerate(self.toBeSampled.keys()):
-        newRlz[var] = float(daChildren.loc[i, var].values)
-      self._submitRun(newRlz, traj, self.getIteration(traj))
-
-    self.prevPopInputs = deepcopy(self.population)
+    self._spawnNextGeneration(traj, info, rlz)

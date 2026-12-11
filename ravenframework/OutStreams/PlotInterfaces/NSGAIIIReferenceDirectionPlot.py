@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives, uniqueGenerationRows
+from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, minimizationSpace, normalizeObjectives, uniqueGenerationRows
 from ...utils import InputData, InputTypes
 
 
@@ -44,8 +44,13 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
         descr=r"""Optional explicit generation to analyse. Defaults to the latest."""))
     spec.addSub(InputData.parameterInputFactory('rank', contentType=InputTypes.IntegerType,
         descr=r"""Optional rank filter (applied when the data set provides a 'rank' column)."""))
+    spec.addSub(InputData.parameterInputFactory('maximize', contentType=InputTypes.StringListType,
+        descr=r"""Objectives the optimization maximized (those with \xmlString{max} in the optimizer's
+        \xmlNode{type}). They are negated before normalization, as the optimizer does, so the plot shows
+        the same niches the optimizer used. Defaults to none (every objective minimized)."""))
     spec.addSub(InputData.parameterInputFactory('populationSize', contentType=InputTypes.IntegerType,
-        descr=r"""Override for the NSGA-III population size used to generate reference directions."""))
+        descr=r"""The optimizer's \xmlNode{populationSize}, used to rebuild the same reference directions it used.
+        Defaults to the number of individuals in the plotted generation."""))
     spec.addSub(InputData.parameterInputFactory('topDirections', contentType=InputTypes.IntegerType,
         descr=r"""Number of niches to highlight in the occupancy bar chart (default 15)."""))
     return spec
@@ -61,6 +66,7 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     self.source = None
     self.sourceName = None
     self.objectives = []
+    self.maximize = []                # objectives the run maximized; negated before normalization
     self.index = None
     self.rank = None
     self.generation = None
@@ -82,6 +88,12 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     if objectives is None or len(objectives.value) != 3:
       self.raiseAnError(IOError, f'{self.name} requires exactly three <objectives>.')
     self.objectives = objectives.value
+    maximize = spec.findFirst('maximize')
+    if maximize is not None:
+      self.maximize = list(maximize.value)
+      unknown = [name for name in self.maximize if name not in self.objectives]
+      if unknown:
+        self.raiseAnError(IOError, f'<maximize> names {unknown}, which are not in <objectives> for {self.name}.')
     index = spec.findFirst('index')
     if index is None:
       self.raiseAnError(IOError, f'Missing <index> node for {self.name}.')
@@ -137,11 +149,14 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
         subset = df[df[self.index] == generation]
 
     subset = uniqueGenerationRows(subset, self._identityColumns(df))
-    values = subset[self.objectives].to_numpy(dtype=float)
+    values = minimizationSpace(subset[self.objectives].to_numpy(dtype=float), self.objectives, self.maximize)
     normalized = normalizeObjectives(values)
+    # the optimizer builds its reference directions from <populationSize>; use the same number (the
+    # plot's <populationSize>, else the count of individuals in the generation) so both sets match
     population = self.population or int(uniqueGenerationRows(df[df[self.index] == generation], self._identityColumns(df)).shape[0])
-    population = max(population, normalized.shape[0])
-    referenceDirs, simplexDirs = generateReferenceDirections(len(self.objectives), population)
+    population = max(population, 1)
+    referenceDirs = generateReferenceDirections(len(self.objectives), population)
+    simplexDirs = referenceDirs
     assoc, _ = associatePoints(normalized, referenceDirs)
     counts = np.bincount(assoc, minlength=referenceDirs.shape[0])
     coverage = int(np.count_nonzero(counts))

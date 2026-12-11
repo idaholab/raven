@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, normalizeObjectives, uniqueGenerationRows
+from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, minimizationSpace, normalizeObjectives, uniqueGenerationRows
 from ...utils import InputData, InputTypes
 
 
@@ -40,6 +40,10 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
         descr=r"""Generation identifier (e.g., batchId)."""))
     spec.addSub(InputData.parameterInputFactory('rank', contentType=InputTypes.IntegerType,
         descr=r"""Optional rank filter before computing niche occupancy."""))
+    spec.addSub(InputData.parameterInputFactory('maximize', contentType=InputTypes.StringListType,
+        descr=r"""Objectives the optimization maximized (those with \xmlString{max} in the optimizer's
+        \xmlNode{type}). They are negated before normalization, as the optimizer does, so the plot shows
+        the same niches the optimizer used. Defaults to none (every objective minimized)."""))
     spec.addSub(InputData.parameterInputFactory('populationSize', contentType=InputTypes.IntegerType,
         descr=r"""Override for the NSGA-III population size used to build reference directions."""))
     spec.addSub(InputData.parameterInputFactory('maxGenerations', contentType=InputTypes.IntegerType,
@@ -59,6 +63,7 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     self.source = None
     self.sourceName = None
     self.objectives = []
+    self.maximize = []                # objectives the run maximized; negated before normalization
     self.index = None
     self.rank = None
     self.population = None
@@ -80,6 +85,12 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     if objectives is None or not objectives.value:
       self.raiseAnError(IOError, f'{self.name} requires <objectives>.')
     self.objectives = objectives.value
+    maximize = spec.findFirst('maximize')
+    if maximize is not None:
+      self.maximize = list(maximize.value)
+      unknown = [name for name in self.maximize if name not in self.objectives]
+      if unknown:
+        self.raiseAnError(IOError, f'<maximize> names {unknown}, which are not in <objectives> for {self.name}.')
     index = spec.findFirst('index')
     if index is None:
       self.raiseAnError(IOError, f'Missing <index> node for {self.name}.')
@@ -130,9 +141,10 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     if self.maxGenerations is not None and len(generations) > self.maxGenerations:
       generations = generations[-self.maxGenerations:]
 
-    population = self.population or int(uniqueGenerationRows(df[df[self.index] == generations[-1]], list(self.objectives)).shape[0])
+    population = self.population or int(uniqueGenerationRows(df[df[self.index] == generations[-1]],
+                                                              list(self.objectives)).shape[0])
     population = max(population, 1)
-    referenceDirs, _ = generateReferenceDirections(len(self.objectives), population)
+    referenceDirs = generateReferenceDirections(len(self.objectives), population)
 
     occupancy = []
     labels = []
@@ -146,7 +158,8 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
           continue
       # the last generation is exported twice ("accepted" and "final"): count each individual once
       subset = uniqueGenerationRows(subset, list(self.objectives))
-      normalized = normalizeObjectives(subset[self.objectives].to_numpy(dtype=float))
+      normalized = normalizeObjectives(minimizationSpace(subset[self.objectives].to_numpy(dtype=float),
+                                                         self.objectives, self.maximize))
       assoc, _ = associatePoints(normalized, referenceDirs)
       counts = np.bincount(assoc, minlength=referenceDirs.shape[0])
       occupancy.append(counts)

@@ -23,7 +23,8 @@
 
   Implemented handlers (with their literature source):
     1. dasDennis -- Das & Dennis (1998) simplex-lattice design, with the two-layer (boundary +
-       inside) construction of Deb & Jain (2014) for many objectives (default).
+       inside) construction of Deb & Jain (2014) when the boundary divisions p are fewer than the
+       number of objectives M (default).
 
   Handler contract:
     def handler(caller, numObjectives, populationSize, **kwargs) -> np.ndarray
@@ -79,12 +80,15 @@ def dasDennis(caller, numObjectives, populationSize, **kwargs):
     Structured reference directions following Das & Dennis (1998) and the two-layer construction
     of Deb & Jain (2014).
 
-    A single boundary layer is generated with the largest number of divisions H whose point count
-    comb(H + M - 1, M - 1) does not exceed the population size. For many objectives (M > 5) the
-    single-layer boundary design places almost all points on the simplex edges, so Deb & Jain add a
-    second, inside layer: a coarser boundary design shrunk toward the centroid of the simplex by a
-    factor tau = 0.5 via x_i <- (1 - tau)/M + tau * x_i (so the inside points still sum to 1). The
-    two layers are concatenated.
+    The boundary layer uses the largest number of divisions p whose point count
+    comb(p + M - 1, M - 1) does not exceed the population size. When p >= M that lattice already
+    has interior points and is used alone (Deb & Jain 2014: "as long as p >= M is not chosen, no
+    intermediate point will be created"). When p < M every boundary point lies on the simplex
+    edges, so a second, inside layer is added: the largest lattice that still fits in the
+    population, shrunk toward the simplex centroid by tau = 0.5 via x_i <- (1 - tau)/M + tau * x_i
+    (the inside points still sum to 1). This reproduces Table I of the paper: M = 3, N = 92 gives
+    p = 12 and 91 points; M = 5, N = 212 gives p = 6 and 210; M = 8, N = 156 gives 120 + 36 = 156;
+    M = 10, N = 276 gives 220 + 55 = 275; M = 15, N = 136 gives 120 + 15 = 135.
 
     @ In, caller, object, the optimizer instance (for logging)
     @ In, numObjectives, int, number of objectives
@@ -99,13 +103,13 @@ def dasDennis(caller, numObjectives, populationSize, **kwargs):
     divisionsBoundary += 1
   directions = _simplexLattice(numObjectives, divisionsBoundary)
 
-  # Inside layer (Deb & Jain 2014): only meaningful for M > 2, and only when it buys new points.
-  if numObjectives > 2:
-    divisionsInside = 1
+  # Inside layer (Deb & Jain 2014): only when the boundary lattice has no interior point (p < M).
+  if divisionsBoundary < numObjectives:
+    # largest inside divisions q whose lattice, comb(q + M - 1, M - 1) points, still fits
+    divisionsInside = 0
     while (len(directions) + comb(divisionsInside + numObjectives, numObjectives - 1)
            <= populationSize):
       divisionsInside += 1
-    divisionsInside -= 1
     if divisionsInside >= 1:
       inside = _simplexLattice(numObjectives, divisionsInside)
       inside = (1.0 - tau) / numObjectives + tau * inside

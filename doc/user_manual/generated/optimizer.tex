@@ -1317,7 +1317,7 @@ Simulated Annealing Example:
         \item \xmlNode{populationSize}: \xmlDesc{integer},
           The number of chromosomes in each population.
 
-        \item \xmlNode{parentSelection}: \xmlDesc{[rouletteWheel, tournamentSelection, rankSelection]},
+        \item \xmlNode{parentSelection}: \xmlDesc{[rouletteWheel, tournamentSelection, rankSelection, randomMating]},
           A node containing the criterion based on which the parents are selected. This can be a
           fitness proportional selection for all methods.                   The number of parents
           (i.e., nParents) is computed such that the population size is kept constant. \\\\
@@ -1326,7 +1326,7 @@ Simulated Annealing Example:
           {nParents \choose 2} = nParents \times (nParents-1) = popSize$ \\\\                   This
           will result in a popSize a little larger than the initial one, and the excessive children
           will be later thrawn away and only the first popSize child will be kept. \\\\
-          You can choose three options for parentSelection:                       \begin{itemize}
+          You can choose these options for parentSelection:                       \begin{itemize}
           \item \textit{rouletteWheel} - fitness-proportionate selection: each chromosome is chosen
           with                           probability proportional to its fitness. If any fitness is
           negative, the fitness is first shifted                           by its minimum ($f - \min
@@ -1340,7 +1340,11 @@ Simulated Annealing Example:
           (worst) to                           $popSize$ (best), and chosen with probability
           proportional to their rank. Only the order of the                           fitness values
           matters, not their scale; equal fitness values share their average rank.
-          \end{itemize}
+          \item \textit{randomMating} - every parent is drawn uniformly at random from the
+          population, with                           no selection pressure. This is the mating of
+          NSGA-III (Deb and Jain, 2014), which keeps diversity                           in its
+          survival step instead; \xmlNode{MultiObjectiveGeneticAlgorithm} with type NSGA-III always
+          uses it.                       \end{itemize}
 
         \item \xmlNode{reproduction}:
           a node containing the reproduction methods. This accepts subnodes that specifies the types
@@ -1386,6 +1390,17 @@ Simulated Annealing Example:
                       \item \xmlAttr{type}: \xmlDesc{[static, adaptive], optional},
                         type of crossover operation to be used (e.g., static,adaptive)
                   \end{itemize}
+
+                \item \xmlNode{eta}: \xmlDesc{float},
+                  distribution index $\eta$ of \textit{sbxCrossover}: larger values keep the
+                  children closer to         their parents. Ignored by the other crossover types.
+                  Deb and Jain (2014) use 30 for NSGA-III.         \default{15}
+
+                \item \xmlNode{probVar}: \xmlDesc{float},
+                  for \textit{sbxCrossover}, the probability that each gene of a crossed pair is
+                  recombined;         the other genes pass to the children unchanged. Deb's
+                  reference SBX uses 0.5, which matters on         problems with many variables.
+                  Ignored by the other crossover types. \default{1.0}
               \end{itemize}
 
             \item \xmlNode{mutation}: \xmlDesc{string},
@@ -1422,6 +1437,11 @@ Simulated Annealing Example:
                       \item \xmlAttr{type}: \xmlDesc{[static, adaptive], optional},
                         type of mutation probability operation to be used (e.g., static, adaptive)
                   \end{itemize}
+
+                \item \xmlNode{eta}: \xmlDesc{float},
+                  distribution index $\eta$ of \textit{polynomialMutator}: larger values give
+                  smaller         perturbations. Ignored by the other mutation types. Deb and Jain
+                  (2014) use 20. \default{20}
               \end{itemize}
           \end{itemize}
 
@@ -1771,8 +1791,9 @@ Genetic Algorithm Example:
   Internally, objectives declared as \texttt{max} are multiplied by -1 before Pareto ranking,
   crowding-distance                             calculation and convergence checks
   (\texttt{minObjVals}); exported objective values use the requested convention.
-  Survivor selection must be \textit{rankNcrowdingBased} and parent selection
-  \textit{tournamentSelection}.
+  Survivor selection must be \textit{rankNcrowdingBased}. NSGA-II mates by
+  \textit{tournamentSelection}                             (the crowded-comparison tournament);
+  NSGA-III always mates by \textit{randomMating}.
 \vspace{7pt} \\When used as part of a \xmlNode{MultiRun} step, this entity provides
         additional information through the \xmlNode{SolutionExport} DataObject. The
         following variables can be requested within the \xmlNode{SolutionExport}:
@@ -1953,7 +1974,7 @@ Genetic Algorithm Example:
         \item \xmlNode{populationSize}: \xmlDesc{integer},
           The number of chromosomes in each population.
 
-        \item \xmlNode{parentSelection}: \xmlDesc{[rouletteWheel, tournamentSelection, rankSelection]},
+        \item \xmlNode{parentSelection}: \xmlDesc{[rouletteWheel, tournamentSelection, rankSelection, randomMating]},
           A node containing the criterion based on which the parents are selected. This can be a
           fitness proportional selection for all methods.                   The number of parents
           (i.e., nParents) is computed such that the population size is kept constant. \\\\
@@ -1962,7 +1983,7 @@ Genetic Algorithm Example:
           {nParents \choose 2} = nParents \times (nParents-1) = popSize$ \\\\                   This
           will result in a popSize a little larger than the initial one, and the excessive children
           will be later thrawn away and only the first popSize child will be kept. \\\\
-          You can choose three options for parentSelection:                       \begin{itemize}
+          You can choose these options for parentSelection:                       \begin{itemize}
           \item \textit{rouletteWheel} - fitness-proportionate selection: each chromosome is chosen
           with                           probability proportional to its fitness. If any fitness is
           negative, the fitness is first shifted                           by its minimum ($f - \min
@@ -1976,7 +1997,11 @@ Genetic Algorithm Example:
           (worst) to                           $popSize$ (best), and chosen with probability
           proportional to their rank. Only the order of the                           fitness values
           matters, not their scale; equal fitness values share their average rank.
-          \end{itemize}
+          \item \textit{randomMating} - every parent is drawn uniformly at random from the
+          population, with                           no selection pressure. This is the mating of
+          NSGA-III (Deb and Jain, 2014), which keeps diversity                           in its
+          survival step instead; \xmlNode{MultiObjectiveGeneticAlgorithm} with type NSGA-III always
+          uses it.                       \end{itemize}
 
         \item \xmlNode{reproduction}:
           a node containing the reproduction methods. This accepts subnodes that specifies the types
@@ -2022,6 +2047,17 @@ Genetic Algorithm Example:
                       \item \xmlAttr{type}: \xmlDesc{[static, adaptive], optional},
                         type of crossover operation to be used (e.g., static,adaptive)
                   \end{itemize}
+
+                \item \xmlNode{eta}: \xmlDesc{float},
+                  distribution index $\eta$ of \textit{sbxCrossover}: larger values keep the
+                  children closer to         their parents. Ignored by the other crossover types.
+                  Deb and Jain (2014) use 30 for NSGA-III.         \default{15}
+
+                \item \xmlNode{probVar}: \xmlDesc{float},
+                  for \textit{sbxCrossover}, the probability that each gene of a crossed pair is
+                  recombined;         the other genes pass to the children unchanged. Deb's
+                  reference SBX uses 0.5, which matters on         problems with many variables.
+                  Ignored by the other crossover types. \default{1.0}
               \end{itemize}
 
             \item \xmlNode{mutation}: \xmlDesc{string},
@@ -2058,6 +2094,11 @@ Genetic Algorithm Example:
                       \item \xmlAttr{type}: \xmlDesc{[static, adaptive], optional},
                         type of mutation probability operation to be used (e.g., static, adaptive)
                   \end{itemize}
+
+                \item \xmlNode{eta}: \xmlDesc{float},
+                  distribution index $\eta$ of \textit{polynomialMutator}: larger values give
+                  smaller         perturbations. Ignored by the other mutation types. Deb and Jain
+                  (2014) use 20. \default{20}
               \end{itemize}
           \end{itemize}
 
@@ -2518,11 +2559,35 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
   replaces the crowding-distance step of NSGA-II with the reference-point niching
   strategy of NSGA-III, which keeps the population spread over the front when there
   are three or more objectives. Its reference-direction, normalization, association
-  and niching steps are each selectable operator families; the defaults reproduce the
-  canonical NSGA-III. More information about NSGA-III can be found in:\\
-  Deb, Kalyanmoy, and Himanshu Jain. ``An evolutionary many-objective optimization
-  algorithm using reference-point-based nondominated sorting approach, part I: solving
-  problems with box constraints.'' IEEE transactions on evolutionary computation 18.4
+  and niching steps are each selectable operator families; the defaults are those of
+  Deb and Jain (2014). Existing \xmlString{NSGA-II} inputs need no change: \xmlAttr{type}
+  defaults to \xmlString{NSGA-II}.                              How NSGA-III differs from NSGA-II in
+  the shared \xmlNode{GAparams}:                             \begin{itemize}
+  \item Parents are drawn at random (\xmlString{randomMating}), as in the paper:
+  diversity comes from the survival step, so mating needs no selection pressure. A
+  different \xmlNode{parentSelection} is ignored with a warning.                               \item
+  \xmlNode{survivorSelection} must be \xmlString{rankNcrowdingBased}, the
+  multi-objective option; survival itself is by reference points, and the exported
+  \texttt{CD} column holds each survivor's perpendicular distance to its reference
+  line (0 for members of fronts that were accepted whole).                               \item The
+  four nodes below are read only with \xmlAttr{type}=\xmlString{NSGA-III};
+  under \xmlString{NSGA-II} they are an input error.                             \end{itemize}
+  Choosing the population size: \xmlString{dasDennis} builds the largest simplex lattice
+  with $\binom{p+M-1}{M-1}$ directions that does not exceed \xmlNode{populationSize}
+  ($M$ objectives, $p$ divisions), and adds a smaller inside layer only when $p<M$. Set
+  the population just above the number of directions you want, as in Deb and Jain's
+  Table I: 92 for 3 objectives (91 directions), 212 for 5 (210), 156 for 8 (156),
+  276 for 10 (275).                              Which options to pick: keep the defaults.
+  \xmlString{simplexSum} or                             \xmlString{none} normalization suits
+  objectives already on a common scale;
+  \xmlString{referencePointDeterministic} niching removes the random pick within an
+  occupied niche when a run must be reproducible without fixing the seed. The settings
+  of the paper's benchmarks are SBX crossover probability 1 with \xmlNode{eta} 30 and
+  polynomial mutation probability $1/n$ with \xmlNode{eta} 20. More information about
+  NSGA-III can be found in:\\                              Deb, Kalyanmoy, and Himanshu Jain. ``An
+  evolutionary many-objective optimization                             algorithm using reference-
+  point-based nondominated sorting approach, part I: solving                             problems
+  with box constraints.'' IEEE transactions on evolutionary computation 18.4
   (2014): 577-601.
 
   In addition to the options above, \xmlAttr{type}=\xmlString{NSGA-III} reads the following subnodes of \xmlNode{MultiObjectiveGeneticAlgorithm}:
@@ -2534,7 +2599,8 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
         \begin{itemize}
           \item \xmlAttr{type}: \xmlDesc{[dasDennis], optional},
             the reference-direction design. \xmlString{dasDennis} (default) is the Das and Dennis
-            (1998) simplex-lattice with the two-layer construction of Deb and Jain (2014).
+            (1998) simplex-lattice; when its divisions $p$ are fewer than the number of objectives
+            it                   adds the inside layer of Deb and Jain (2014).
       \end{itemize}
 
     \item \xmlNode{objectiveNormalization}: \xmlDesc{string},
@@ -2573,30 +2639,31 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
   \end{itemize}
 
 \hspace{24pt}
-Multiobjective Genetic Algorithm Example (NSGA-III, with the reference-point operator families at
-their defaults):
+Multiobjective Genetic Algorithm Example (NSGA-III with the settings of Deb and Jain (2014) for three
+objectives and three variables: 92 individuals for 91 reference directions, mutation probability $1/n$):
 \begin{lstlisting}[style=XML]
   <Optimizers>
     <MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-III">
       <samplerInit>
-        <limit>15</limit>
+        <limit>250</limit>
         <initialSeed>42</initialSeed>
         <writeSteps>every</writeSteps>
         <type>min,min,min</type>
       </samplerInit>
 
       <GAparams>
-        <populationSize>50</populationSize>
-        <parentSelection>tournamentSelection</parentSelection>
+        <populationSize>92</populationSize>
+        <parentSelection>randomMating</parentSelection>
         <reproduction>
           <crossover type="sbxCrossover">
-            <crossoverProb>0.9</crossoverProb>
+            <crossoverProb>1.0</crossoverProb>
+            <eta>30</eta>
           </crossover>
           <mutation type="polynomialMutator">
-            <mutationProb>0.15</mutationProb>
+            <mutationProb>0.333</mutationProb>
+            <eta>20</eta>
           </mutation>
         </reproduction>
-        <fitness type="feasibleFirst"/>
         <survivorSelection>rankNcrowdingBased</survivorSelection>
       </GAparams>
 

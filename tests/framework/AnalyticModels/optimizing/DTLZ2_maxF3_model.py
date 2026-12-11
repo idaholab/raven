@@ -20,17 +20,20 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import DTLZ2_model  # noqa: E402
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+  sys.path.insert(0, _HERE)
+import dtlzShared  # noqa: E402
 
 
 def run(self, inputs):
   """
-    Evaluate DTLZ2 and publish f1, f2 and g3 = -f3.
+    Evaluate three-objective DTLZ2 and publish f1, f2 and g3 = -f3.
     @ In, self, object, RAVEN external-model container
     @ In, inputs, dict, decision variables x1 ... xN
     @ Out, None
   """
-  DTLZ2_model.run(self, inputs)
-  f3 = self.f3
-  self.g3 = [-v for v in f3] if hasattr(f3, '__len__') else -f3
+  data = inputs or {key: value for key, value in self.__dict__.items() if key.startswith('x')}
+  x = [float(data[name]) for name in dtlzShared._ordered(data, dtlzShared._X)]
+  f1, f2, f3 = dtlzShared.objectives('DTLZ2', x, 3)
+  self.f1, self.f2, self.f3, self.g3 = f1, f2, f3, -f3

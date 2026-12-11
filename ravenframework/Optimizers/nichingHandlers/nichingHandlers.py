@@ -20,11 +20,12 @@
   <MultiObjectiveGeneticAlgorithm type="NSGA-III">.
 
   Implemented handlers (with their literature source):
-    1. referencePoint              -- Deb & Jain (2014) Algorithm 4 niche-preservation: for the chosen
-       reference direction, if its niche count rho == 0 take the associated candidate of minimum
-       perpendicular distance, otherwise take a RANDOM associated candidate (default).
-    2. referencePointDeterministic -- same selection order, but always take the minimum-distance
-       candidate (no randomness), so a run is reproducible without seeding the niche tie-break.
+    1. referencePoint              -- Deb & Jain (2014) Algorithm 4 niche-preservation: pick a random
+       reference direction among those with the fewest members; if its niche count rho == 0 take the
+       associated candidate of minimum perpendicular distance, otherwise a RANDOM associated
+       candidate (default).
+    2. referencePointDeterministic -- the lowest-index least-filled direction and always the
+       minimum-distance candidate (no randomness), so a run is reproducible without seeding.
 
   Handler contract:
     def handler(caller, front, slots, normalized, selectedIndices, nicheCounts,
@@ -53,6 +54,19 @@ from ...utils import randomUtils
 # Internal Modules End------------------------------------------------------------------------------
 
 
+def _shuffled(items):
+  """
+    A shuffled copy of a list, drawn through randomUtils (Fisher-Yates) so the run's seed controls it.
+    @ In, items, list, items to shuffle
+    @ Out, out, list, the items in random order
+  """
+  out = list(items)
+  for i in range(len(out) - 1, 0, -1):
+    j = int(randomUtils.randomIntegers(0, i, None))
+    out[i], out[j] = out[j], out[i]
+  return out
+
+
 def _niche(caller, front, slots, normalized, selectedIndices, nicheCounts,
            referenceDirections, associate, randomizeWhenOccupied):
   """
@@ -78,6 +92,7 @@ def _niche(caller, front, slots, normalized, selectedIndices, nicheCounts,
   rho = nicheCounts.astype(float, copy=True)
   countsUpdate = np.zeros(numRef, dtype=int)
   selected = []
+  selectedSet = set()   # mirror of `selected` for O(1) membership tests
   distanceCache = {}
 
   # Associate every member of the splitting front; group candidates by reference direction.
@@ -94,12 +109,15 @@ def _niche(caller, front, slots, normalized, selectedIndices, nicheCounts,
     candidateDirs = [idx for idx in range(numRef) if np.isfinite(rho[idx]) and rho[idx] == minCount]
     if not candidateDirs:
       break
-    # Among the least-represented directions, deterministically take the lowest-index one that still
-    # has an unselected candidate (ties on rho are broken by direction index for reproducibility).
+    # Among the least-represented directions take one at random (Deb & Jain 2014, Algorithm 4:
+    # j = random(J_min)); the deterministic variant takes the lowest index. Always picking the lowest
+    # index fills the low-index corner of the simplex first and biases the population.
+    if randomizeWhenOccupied and len(candidateDirs) > 1:
+      candidateDirs = _shuffled(candidateDirs)
     chosenDir = None
     pool = None
     for direction in candidateDirs:
-      available = [item for item in candidates[direction] if item[0] not in selected]
+      available = [item for item in candidates[direction] if item[0] not in selectedSet]
       if available:
         chosenDir = direction
         pool = available
@@ -119,6 +137,7 @@ def _niche(caller, front, slots, normalized, selectedIndices, nicheCounts,
 
     globalIdx, distance = chosen
     selected.append(globalIdx)
+    selectedSet.add(globalIdx)
     distanceCache[globalIdx] = distance
     rho[chosenDir] += 1
     countsUpdate[chosenDir] += 1

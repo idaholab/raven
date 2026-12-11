@@ -22,16 +22,20 @@
   Implemented handlers (with their literature source):
     1. hyperplane -- Deb & Jain (2014) adaptive normalization: translate by the ideal point, find per-
        objective extreme points via an Achievement Scalarizing Function, build the linear hyperplane
-       through them, and divide by its intercepts (default).
+       through them, and divide by its intercepts (default). The optimizer passes a run memory so the
+       ideal point and the extreme points carry over between generations, as in pymoo and DEAP.
     2. simplexSum  -- translate by the ideal point and divide each point by the sum of its translated
        objectives, projecting onto the unit simplex. Cheap, robust when the hyperplane is ill-posed.
     3. none        -- translate by the ideal point only (no scaling).
 
   Handler contract:
-    def handler(caller, objectives, **kwargs) -> np.ndarray
+    def handler(caller, objectives, referenceMask=None, **kwargs) -> np.ndarray
       @ In, caller, object, the optimizer instance (for logging / attribute access)
       @ In, objectives, np.ndarray, (nPoints, nObjectives) minimization-space objective values
-      @ Out, normalized, np.ndarray, (nPoints, nObjectives) translated/scaled objectives (>= 0)
+      @ In, referenceMask, np.ndarray of bool, optional, (nPoints,) the rows the scale is built from.
+        NSGA-III passes S_t (every front up to and including the splitting one), as in Deb & Jain
+        (2014); every row is then normalized on that scale. None means all rows.
+      @ Out, normalized, np.ndarray, (nPoints, nObjectives) translated/scaled objectives
 
   @authors: Mohammad Abdo (@Jimmy-INL)
 """
@@ -59,13 +63,16 @@ def _findExtremePoints(translated):
   return np.array(extremePoints)
 
 
-def _computeIntercepts(extremePoints, translated):
+def _computeIntercepts(extremePoints, translated, caller=None):
   """
     Compute the intercepts of the linear hyperplane through the extreme points (solve
-    extremePoints @ a = 1, intercepts = 1/a). Fall back to the per-objective maxima when the
-    hyperplane is degenerate or ill-conditioned.
+    extremePoints @ a = 1, intercepts = 1/a). When the hyperplane is degenerate (singular, or a
+    non-positive intercept), fall back to the per-objective worst value of the points given, which
+    is the nadir of S_t when the caller passes S_t. An objective that is constant over those points
+    keeps scale 1. Each fallback is reported through caller.raiseAWarning.
     @ In, extremePoints, np.ndarray, (nObjectives, nObjectives) extreme points
-    @ In, translated, np.ndarray, (nPoints, nObjectives) ideal-translated objective values
+    @ In, translated, np.ndarray, (nPoints, nObjectives) ideal-translated objective values the scale is built from
+    @ In, caller, object, optional, the optimizer instance (for the warning)
     @ Out, intercepts, np.ndarray, (nObjectives,) per-objective intercepts (> 0)
   """
   numObjectives = translated.shape[1]
@@ -73,51 +80,132 @@ def _computeIntercepts(extremePoints, translated):
   if extremePoints.shape[0] == numObjectives and np.linalg.matrix_rank(extremePoints) == numObjectives:
     try:
       solution = np.linalg.solve(extremePoints, np.ones(numObjectives))
-      intercepts = 1.0 / solution
+      with np.errstate(divide='ignore', invalid='ignore'):
+        intercepts = 1.0 / solution
     except np.linalg.LinAlgError:
       intercepts = None
-  if intercepts is None or np.any(np.isnan(intercepts)) or np.any(intercepts <= 1e-12):
+  if intercepts is None or not np.all(np.isfinite(intercepts)) or np.any(intercepts <= 1e-12):
+    if caller is not None and hasattr(caller, 'raiseAWarning'):
+      caller.raiseAWarning('NSGA-III normalization: the extreme points do not define a hyperplane; '
+                           'scaling each objective by its worst value on the current fronts instead.')
     intercepts = np.max(translated, axis=0)
-  intercepts = np.where(intercepts <= 1e-12, 1.0, intercepts)
-  return intercepts
+  constant = intercepts <= 1e-12
+  if np.any(constant) and caller is not None and hasattr(caller, 'raiseAWarning'):
+    caller.raiseAWarning(f'NSGA-III normalization: {int(np.sum(constant))} objective(s) take a single value '
+                         'on the current fronts; they are left unscaled.')
+  return np.where(constant, 1.0, intercepts)
 
 
-def hyperplane(caller, objectives, **kwargs):
+def _scaleRows(objectives, referenceMask):
   """
-    Deb & Jain (2014) adaptive hyperplane normalization.
+    Pick the rows the normalization scale is built from.
+    @ In, objectives, np.ndarray, (nPoints, nObjectives) minimization-space objective values
+    @ In, referenceMask, np.ndarray of bool or None, rows to use (None: all)
+    @ Out, rows, np.ndarray, (nReference, nObjectives) the reference rows
+  """
+  if referenceMask is None:
+    return objectives
+  mask = np.asarray(referenceMask, dtype=bool)
+  return objectives[mask] if mask.any() else objectives
+
+
+def hyperplane(caller, objectives, referenceMask=None, state=None, firstFront=None, **kwargs):
+  """
+    Deb & Jain (2014) adaptive hyperplane normalization, with the memory that makes it stable.
+
+    Without `state` it is the one-generation form: the ideal point, the extreme points and the
+    intercepts come from the reference rows (S_t) of this call.
+
+    With `state` (a dict kept by the optimizer for the whole run) it follows the reference
+    implementations (pymoo's HyperplaneNormalization, DEAP's selNSGA3WithMemory):
+      - the ideal point is the best value of each objective seen in any generation;
+      - the extreme points are chosen from the previous extreme points plus this generation's first
+        front, with the achievement scalarizing function, so a good extreme point is never lost;
+      - the nadir is the hyperplane's intercepts, capped by the worst value seen so far; when the
+        hyperplane is degenerate, the worst point of the first front; when an objective's range is
+        below 1e-6, the worst point of the population.
+    Recomputing all of this from each generation alone lets the scale jump between generations,
+    which slows convergence and can collapse a biased-density front (DTLZ4).
     @ In, caller, object, the optimizer instance (for logging)
     @ In, objectives, np.ndarray, (nPoints, nObjectives) minimization-space objective values
-    @ Out, normalized, np.ndarray, (nPoints, nObjectives) normalized objectives (>= 0)
+    @ In, referenceMask, np.ndarray of bool, optional, rows the one-generation scale is built from
+    @ In, state, dict, optional, run memory (keys ideal, worst, extremes), updated in place
+    @ In, firstFront, np.ndarray of int, optional, rows of the first nondominated front (for state)
+    @ Out, normalized, np.ndarray, (nPoints, nObjectives) normalized objectives
   """
-  translated = objectives - np.min(objectives, axis=0)
-  intercepts = _computeIntercepts(_findExtremePoints(translated), translated)
-  normalized = translated / intercepts
-  normalized = np.where(np.isfinite(normalized), normalized, 0.0)
-  return np.clip(normalized, 0.0, None)
+  if state is None:
+    reference = _scaleRows(objectives, referenceMask)
+    ideal = np.min(reference, axis=0)
+    translatedReference = reference - ideal
+    intercepts = _computeIntercepts(_findExtremePoints(translatedReference), translatedReference, caller)
+    normalized = (objectives - ideal) / intercepts
+    normalized = np.where(np.isfinite(normalized), normalized, 0.0)
+    if referenceMask is None:
+      normalized = np.clip(normalized, 0.0, None)
+    return normalized
+
+  objectives = np.asarray(objectives, dtype=float)
+  numObjectives = objectives.shape[1]
+  front = objectives if firstFront is None or len(firstFront) == 0 else objectives[np.asarray(firstFront, dtype=int)]
+  previousIdeal = state.get('ideal')
+  previousWorst = state.get('worst')
+  ideal = objectives.min(axis=0) if previousIdeal is None else np.minimum(previousIdeal, objectives.min(axis=0))
+  worst = objectives.max(axis=0) if previousWorst is None else np.maximum(previousWorst, objectives.max(axis=0))
+  candidates = front if state.get('extremes') is None else np.vstack([state['extremes'], front])
+  shifted = candidates - ideal
+  shifted[shifted < 1e-3] = 0.0           # pymoo: treat near-ideal coordinates as on the axis
+  weights = np.full((numObjectives, numObjectives), 1e6)
+  np.fill_diagonal(weights, 1.0)
+  asf = np.max(shifted[None, :, :] * weights[:, None, :], axis=2)
+  extremes = candidates[np.argmin(asf, axis=1)]
+  try:
+    offsets = extremes - ideal
+    plane = np.linalg.solve(offsets, np.ones(numObjectives))
+    with np.errstate(divide='ignore', invalid='ignore'):
+      intercepts = 1.0 / plane
+    if not np.allclose(offsets @ plane, np.ones(numObjectives)) or np.any(~np.isfinite(intercepts)) \
+       or np.any(intercepts <= 1e-6):
+      raise np.linalg.LinAlgError
+    nadir = ideal + intercepts
+    nadir = np.minimum(nadir, worst)
+  except np.linalg.LinAlgError:
+    if caller is not None and hasattr(caller, 'raiseAWarning'):
+      caller.raiseAWarning('NSGA-III normalization: the extreme points do not define a hyperplane; '
+                           'scaling each objective by its worst value on the current fronts instead.')
+    nadir = front.max(axis=0)
+  small = nadir - ideal <= 1e-6
+  if np.any(small):
+    nadir[small] = objectives.max(axis=0)[small]
+  span = nadir - ideal
+  span[span <= 1e-12] = 1.0
+  state['ideal'], state['worst'], state['extremes'] = ideal, worst, extremes
+  return (objectives - ideal) / span
 
 
-def simplexSum(caller, objectives, **kwargs):
+def simplexSum(caller, objectives, referenceMask=None, **kwargs):
   """
-    Translate by the ideal point and scale each point by the sum of its translated objectives,
-    projecting onto the unit simplex (degenerate zero-sum points map to the origin).
+    Translate by the ideal point (of the reference rows) and scale each point by the sum of its
+    translated objectives, projecting onto the unit simplex (degenerate zero-sum points map to the origin).
     @ In, caller, object, the optimizer instance (for logging)
     @ In, objectives, np.ndarray, (nPoints, nObjectives) minimization-space objective values
+    @ In, referenceMask, np.ndarray of bool, optional, rows the ideal point is taken from (None: all)
     @ Out, normalized, np.ndarray, (nPoints, nObjectives) simplex-projected objectives (>= 0)
   """
-  translated = objectives - np.min(objectives, axis=0)
+  translated = objectives - np.min(_scaleRows(objectives, referenceMask), axis=0)
   rowSums = np.sum(translated, axis=1, keepdims=True)
   rowSums = np.where(rowSums <= 1e-12, 1.0, rowSums)
   return np.clip(translated / rowSums, 0.0, None)
 
 
-def none(caller, objectives, **kwargs):
+def none(caller, objectives, referenceMask=None, **kwargs):
   """
-    Translate by the ideal point only, with no scaling.
+    Translate by the ideal point (of the reference rows) only, with no scaling.
     @ In, caller, object, the optimizer instance (for logging)
     @ In, objectives, np.ndarray, (nPoints, nObjectives) minimization-space objective values
+    @ In, referenceMask, np.ndarray of bool, optional, rows the ideal point is taken from (None: all)
     @ Out, normalized, np.ndarray, (nPoints, nObjectives) ideal-translated objectives (>= 0)
   """
-  return np.clip(objectives - np.min(objectives, axis=0), 0.0, None)
+  return np.clip(objectives - np.min(_scaleRows(objectives, referenceMask), axis=0), 0.0, None)
 
 
 __normalizationHandlers = {}

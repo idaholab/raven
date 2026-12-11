@@ -266,30 +266,31 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
 
 minimalNSGAIII = r"""
 \hspace{24pt}
-Multiobjective Genetic Algorithm Example (NSGA-III, with the reference-point operator families at
-their defaults):
+Multiobjective Genetic Algorithm Example (NSGA-III with the settings of Deb and Jain (2014) for three
+objectives and three variables: 92 individuals for 91 reference directions, mutation probability $1/n$):
 \begin{lstlisting}[style=XML]
   <Optimizers>
     <MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-III">
       <samplerInit>
-        <limit>15</limit>
+        <limit>250</limit>
         <initialSeed>42</initialSeed>
         <writeSteps>every</writeSteps>
         <type>min,min,min</type>
       </samplerInit>
 
       <GAparams>
-        <populationSize>50</populationSize>
-        <parentSelection>tournamentSelection</parentSelection>
+        <populationSize>92</populationSize>
+        <parentSelection>randomMating</parentSelection>
         <reproduction>
           <crossover type="sbxCrossover">
-            <crossoverProb>0.9</crossoverProb>
+            <crossoverProb>1.0</crossoverProb>
+            <eta>30</eta>
           </crossover>
           <mutation type="polynomialMutator">
-            <mutationProb>0.15</mutationProb>
+            <mutationProb>0.333</mutationProb>
+            <eta>20</eta>
           </mutation>
         </reproduction>
-        <fitness type="feasibleFirst"/>
         <survivorSelection>rankNcrowdingBased</survivorSelection>
       </GAparams>
 

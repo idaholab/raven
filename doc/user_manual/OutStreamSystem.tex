@@ -2229,6 +2229,67 @@ The \xmlNode{NSGARankHistoryPlot} plot recognizes the following input nodes:
   \item \xmlNode{normalize}, \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]}, If true (default) plot rank proportions, otherwise plot absolute counts.
 \end{itemize}
 
+\subsubsection{NSGAIIIReferenceDirectionPlot}
+The \xmlString{NSGAIIIReferenceDirectionPlot} \xmlAttr{subType} plot: For a three-objective NSGA-III
+run, draws one generation's population on the unit simplex together with the reference directions the
+optimizer used, colors each point by the number of points sharing its niche, and adds a bar chart of
+the most populated niches. The reference directions, the normalization and the association are the
+optimizer's own (\xmlNode{referenceDirections}, \xmlNode{objectiveNormalization}, \xmlNode{association}
+at their defaults), so the plot shows the niches the run actually used. The final generation, which the
+optimizer exports twice, is counted once.
+
+The \xmlNode{NSGAIIIReferenceDirectionPlot} plot recognizes the following input nodes:
+\begin{itemize}
+  \item \xmlNode{source}, \xmlDesc{string}, Name of the SolutionExport DataObject of the NSGA-III optimizer.
+  \item \xmlNode{objectives}, \xmlDesc{comma-separated strings}, Exactly three objective names.
+  \item \xmlNode{index}, \xmlDesc{string}, Generation identifier column (typically batchId).
+  \item \xmlNode{generation}, \xmlDesc{float}, Optional generation to plot. Defaults to the last one.
+  \item \xmlNode{rank}, \xmlDesc{integer}, Optional Pareto rank to keep before plotting. Defaults to every rank.
+  \item \xmlNode{maximize}, \xmlDesc{comma-separated strings}, Objectives the optimization maximized. They are
+    negated before normalization, as the optimizer does. Defaults to none.
+  \item \xmlNode{populationSize}, \xmlDesc{integer}, The optimizer's \xmlNode{populationSize}, used to rebuild the
+    same reference directions. Defaults to the number of individuals in the plotted generation.
+  \item \xmlNode{topDirections}, \xmlDesc{integer}, Number of niches in the bar chart. Defaults to 15.
+\end{itemize}
+
+\begin{lstlisting}[style=XML]
+<Plot name="reference_directions" subType="NSGAIIIReferenceDirectionPlot">
+  <source>opt_export</source>
+  <objectives>f1, f2, f3</objectives>
+  <index>batchId</index>
+  <populationSize>50</populationSize>
+</Plot>
+\end{lstlisting}
+
+\subsubsection{NSGAIIINichingHeatmapPlot}
+The \xmlString{NSGAIIINichingHeatmapPlot} \xmlAttr{subType} plot: For an NSGA-III run, shows how many points
+each reference direction holds in every generation, as a heat map (generations along one axis, reference
+directions along the other), with the number of occupied directions per generation. It uses the
+optimizer's reference directions, normalization and association, and counts each individual once.
+
+The \xmlNode{NSGAIIINichingHeatmapPlot} plot recognizes the following input nodes:
+\begin{itemize}
+  \item \xmlNode{source}, \xmlDesc{string}, Name of the SolutionExport DataObject of the NSGA-III optimizer.
+  \item \xmlNode{objectives}, \xmlDesc{comma-separated strings}, The optimizer's objective names.
+  \item \xmlNode{index}, \xmlDesc{string}, Generation identifier column (typically batchId).
+  \item \xmlNode{rank}, \xmlDesc{integer}, Optional Pareto rank to keep before counting. Defaults to every rank.
+  \item \xmlNode{maximize}, \xmlDesc{comma-separated strings}, Objectives the optimization maximized. Defaults to none.
+  \item \xmlNode{populationSize}, \xmlDesc{integer}, The optimizer's \xmlNode{populationSize}. Defaults to the
+    number of individuals in the last generation.
+  \item \xmlNode{maxGenerations}, \xmlDesc{integer}, Optional number of most recent generations to show.
+  \item \xmlNode{normalizeRows}, \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]}, If true, shows the
+    fraction of each generation's points per direction instead of counts.
+\end{itemize}
+
+\begin{lstlisting}[style=XML]
+<Plot name="niching_heatmap" subType="NSGAIIINichingHeatmapPlot">
+  <source>opt_export</source>
+  <objectives>f1, f2, f3</objectives>
+  <index>batchId</index>
+  <populationSize>50</populationSize>
+</Plot>
+\end{lstlisting}
+
 \subsubsection{ObjectiveContourAnimationPlot}
 The \xmlString{ObjectiveContourAnimationPlot} \xmlAttr{subType} plot: Draws optimizer populations over concentric contour lines of equal combined objective value. Points animate across generations with colors indicating relative quality.
 

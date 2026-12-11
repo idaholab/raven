@@ -40,7 +40,6 @@
   @authors: Mohammad Abdo (@Jimmy-INL)
 """
 # External Modules----------------------------------------------------------------------------------
-from copy import deepcopy
 import numpy as np
 import xarray as xr
 # External Modules End------------------------------------------------------------------------------
@@ -52,6 +51,7 @@ from .referenceDirectionHandlers.referenceDirectionHandlers import returnInstanc
 from .normalizationHandlers.normalizationHandlers import returnInstance as normalizationReturnInstance
 from .associationHandlers.associationHandlers import returnInstance as associationReturnInstance
 from .nichingHandlers.nichingHandlers import returnInstance as nichingReturnInstance
+from .parentSelectors.parentSelectors import returnInstance as parentSelectionReturnInstance
 # Internal Modules End------------------------------------------------------------------------------
 
 
@@ -85,6 +85,9 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     # cached reference directions and the (numObjectives, populationSize) they were built for
     self._referenceDirections = None
     self._referenceDirectionsKey = None
+    # run memory of the normalization (ideal point, worst point, extreme points), carried between
+    # generations as in pymoo and DEAP; saved in checkpoints
+    self._normalizationState = {}
 
   @classmethod
   def getInputSpecification(cls):
@@ -101,8 +104,44 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
                             replaces the crowding-distance step of NSGA-II with the reference-point niching
                             strategy of NSGA-III, which keeps the population spread over the front when there
                             are three or more objectives. Its reference-direction, normalization, association
-                            and niching steps are each selectable operator families; the defaults reproduce the
-                            canonical NSGA-III. More information about NSGA-III can be found in:\\
+                            and niching steps are each selectable operator families; the defaults are those of
+                            Deb and Jain (2014). Existing \xmlString{NSGA-II} inputs need no change: \xmlAttr{type}
+                            defaults to \xmlString{NSGA-II}.
+
+                            How NSGA-III differs from NSGA-II in the shared \xmlNode{GAparams}:
+                            \begin{itemize}
+                              \item Parents are drawn at random (\xmlString{randomMating}), as in the paper:
+                                diversity comes from the survival step, so mating needs no selection pressure. A
+                                different \xmlNode{parentSelection} is ignored with a warning. Parents come from
+                                random permutations of the population, so every member mates equally often, and
+                                they are crossed in $\lceil N/2 \rceil$ independent pairs.
+                              \item The \xmlString{hyperplane} normalization keeps a memory over the run, as the
+                                reference implementations do: the ideal point is the best value seen so far, and
+                                the extreme points are chosen among the previous ones and the current first
+                                front, so the scale does not jump between generations. The memory is saved in
+                                checkpoints.
+                              \item \xmlNode{survivorSelection} must be \xmlString{rankNcrowdingBased}, the
+                                multi-objective option; survival itself is by reference points, and the exported
+                                \texttt{CD} column holds each survivor's perpendicular distance to its reference
+                                line (0 for members of fronts that were accepted whole).
+                              \item The four nodes below are read only with \xmlAttr{type}=\xmlString{NSGA-III};
+                                under \xmlString{NSGA-II} they are an input error.
+                            \end{itemize}
+
+                            Choosing the population size: \xmlString{dasDennis} builds the largest simplex lattice
+                            with $\binom{p+M-1}{M-1}$ directions that does not exceed \xmlNode{populationSize}
+                            ($M$ objectives, $p$ divisions), and adds a smaller inside layer only when $p<M$. Set
+                            the population just above the number of directions you want, as in Deb and Jain's
+                            Table I: 92 for 3 objectives (91 directions), 212 for 5 (210), 156 for 8 (156),
+                            276 for 10 (275).
+
+                            Which options to pick: keep the defaults. \xmlString{simplexSum} or
+                            \xmlString{none} normalization suits objectives already on a common scale;
+                            \xmlString{referencePointDeterministic} niching removes the random pick within an
+                            occupied niche when a run must be reproducible without fixing the seed. The settings
+                            of the paper's benchmarks are SBX crossover probability 1 with \xmlNode{eta} 30 and
+                            polynomial mutation probability $1/n$ with \xmlNode{eta} 20. More information about
+                            NSGA-III can be found in:\\
 
                             Deb, Kalyanmoy, and Himanshu Jain. ``An evolutionary many-objective optimization
                             algorithm using reference-point-based nondominated sorting approach, part I: solving
@@ -117,7 +156,8 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
         InputTypes.makeEnumType('referenceDirections', 'referenceDirectionType', ['dasDennis']),
         False,
         descr=r"""the reference-direction design. \xmlString{dasDennis} (default) is the Das and Dennis
-                  (1998) simplex-lattice with the two-layer construction of Deb and Jain (2014).""")
+                  (1998) simplex-lattice; when its divisions $p$ are fewer than the number of objectives it
+                  adds the inside layer of Deb and Jain (2014).""")
     specs.addSub(referenceDirections)
 
     objectiveNormalization = InputData.parameterInputFactory('objectiveNormalization', strictMode=True,
@@ -152,10 +192,10 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
                                 ['referencePoint', 'referencePointDeterministic']),
         False,
         descr=r"""the niche-preservation rule. \xmlString{referencePoint} (default) is Deb and Jain
-                  (2014) Algorithm 4 (minimum perpendicular distance for an empty niche, a random
-                  associated member for an occupied one); \xmlString{referencePointDeterministic}
-                  always takes the minimum-distance member for a reproducible, randomness-free
-                  survivor set.""")
+                  (2014) Algorithm 4: a random direction among the least-filled ones, then the minimum
+                  perpendicular distance for an empty niche or a random associated member for an occupied
+                  one. \xmlString{referencePointDeterministic} takes the lowest-index least-filled direction
+                  and always the minimum-distance member, for a reproducible, randomness-free survivor set.""")
     specs.addSub(niching)
 
     objective = specs.getSub('objective')
@@ -175,6 +215,19 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     if not self._isMultiObjective:
       self.raiseAnError(IOError, 'NSGA-III requires at least two objectives. '
                                  'Use GeneticAlgorithm (single-objective) for one objective.')
+    # Mating: Deb & Jain (2014) use random mating ("no tournament selection is used in NSGA-III"),
+    # because diversity comes from reference-point survival. The NSGA-II tournament would rank parents
+    # by the value stored in the crowding slot, which for NSGA-III is a perpendicular distance (smaller
+    # is better), so it would favour points far from their reference line. Always mate at random.
+    if self._parentSelectionType != 'randomMating':
+      self.raiseAWarning(f'NSGA-III mates at random (Deb & Jain 2014); <parentSelection> '
+                         f'"{self._parentSelectionType}" is ignored. Set it to "randomMating" to silence this.')
+    self._parentSelectionType = 'randomMating'
+    self._parentSelectionInstance = parentSelectionReturnInstance(self, name='randomMating')
+    # Survival is reference-point based; <survivorSelection> only has to be the multi-objective option.
+    if self._survivorSelectionType != 'rankNcrowdingBased':
+      self.raiseAnError(IOError, 'NSGA-III requires <survivorSelection> to be "rankNcrowdingBased" (the '
+                                 'multi-objective survivor option); survival itself is reference-point based.')
 
     referenceDirectionsNode = paramInput.findFirst('referenceDirections')
     if referenceDirectionsNode is not None:
@@ -196,15 +249,56 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
       self._nichingType = nichingNode.parameterValues.get('type', 'referencePoint')
     self._nichingInstance = nichingReturnInstance(self, name=self._nichingType)
 
-  def _useRealization(self, info, rlz):
+  def _getCheckpointState(self):
     """
-      Handle one evaluated offspring realization; delegates to the shared multi-objective driver,
-      which calls self._processGeneration for the NSGA-III-specific survivor selection.
-      @ In, info, dict, identifying information about the realization (step, traj, etc.)
-      @ In, rlz, xr.Dataset, evaluated offspring realization for this generation
+      Multi-objective GA state plus the NSGA-III normalization memory.
+      @ In, None
+      @ Out, state, dict, serializable optimizer runtime state
+    """
+    state = super()._getCheckpointState()
+    state['nsga3NormalizationState'] = {key: (None if value is None else np.asarray(value).tolist())
+                                        for key, value in self._normalizationState.items()}
+    return state
+
+  def _restoreCheckpointState(self, state):
+    """
+      Restore the multi-objective GA state and the NSGA-III normalization memory.
+      @ In, state, dict, state dict produced by _getCheckpointState
       @ Out, None
     """
-    super()._useRealization(info, rlz)
+    super()._restoreCheckpointState(state)
+    saved = state.get('nsga3NormalizationState') or {}
+    self._normalizationState = {key: (None if value is None else np.asarray(value, dtype=float))
+                                for key, value in saved.items()}
+
+  def _recombine(self):
+    """
+      NSGA-III mating (Deb & Jain 2014): ceil(N/2) independent pairs of parents drawn at random, each
+      pair crossed on its own into two children, so every child has its own pair of parents. (RAVEN's
+      default crosses every pairing of a few parents: with N = 92 only 11 parents per generation.)
+      @ In, None
+      @ Out, children, xr.DataArray, children before mutation (chromosome x Gene)
+    """
+    genes = list(self.toBeSampled)
+    nPairs = (self._populationSize + 1) // 2
+    # parents come from random permutations of the population: each member mates equally often
+    parents = self._parentSelectionInstance(self.population, variables=genes, nParents=2 * nPairs,
+                                            balanced=True)
+    blocks = []
+    for k in range(nPairs):
+      pair = parents[2 * k:2 * k + 2]
+      pair = pair.assign_coords(chromosome=np.arange(2))
+      children = self._crossoverInstance(parents=pair,
+                                         variables=genes,
+                                         crossoverProb=self._crossoverProb,
+                                         points=self._crossoverPoints,
+                                         distDict=self.distDict,
+                                         files=self.assemblerDict['Files'],
+                                         **self._crossoverOptions)
+      blocks.append(np.asarray(children.values)[:2])
+    values = np.vstack(blocks)
+    return xr.DataArray(values, dims=['chromosome', 'Gene'],
+                        coords={'chromosome': np.arange(values.shape[0]), 'Gene': genes})
 
   def _ensureReferenceDirections(self, numObjectives):
     """
@@ -232,10 +326,22 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     """
     numObjectives = combinedMinSpaceObjVals.shape[1]
     self._ensureReferenceDirections(numObjectives)
-    normalized = self._normalizationInstance(self, combinedMinSpaceObjVals)
 
     ranks = np.asarray(combinedRanks)
     fronts = [np.where(ranks == r)[0].tolist() for r in np.unique(ranks[np.isfinite(ranks)])]
+    # S_t (Deb & Jain 2014): the fronts up to and including the one that does not fit. The
+    # normalization scale (ideal point, extreme points, intercepts) is built from S_t only, so
+    # dominated points beyond the splitting front cannot stretch it.
+    inSt = np.zeros(len(ranks), dtype=bool)
+    filled = 0
+    for front in fronts:
+      inSt[front] = True
+      filled += len(front)
+      if filled >= self._populationSize:
+        break
+    normalized = self._normalizationInstance(self, combinedMinSpaceObjVals, referenceMask=inSt,
+                                             state=self._normalizationState,
+                                             firstFront=np.asarray(fronts[0], dtype=int) if fronts else None)
 
     selected = []
     nicheCounts = np.zeros(len(self._referenceDirections), dtype=int)
@@ -373,80 +479,4 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
                                           coords={'CrowdingDistance': np.arange(len(currentPopRanks))})
       self.popConstraintVals = offspringConstraintVals
 
-    self.popAgesArray = np.array(self.popAges)
-
-    if not hasattr(self, 'prevPopInputs') or self.prevPopInputs is None:
-      self.prevPopInputs = None
-
-    self._collectOptPointMulti(rlz,
-                               self.population,
-                               self.popRanks,
-                               self.popCrowdingDist,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals)
-
-    self._resolveNewGeneration(traj,
-                               rlz,
-                               info,
-                               self.prevPopInputs,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals,
-                               self.popRanks,
-                               self.popCrowdingDist)
-
-    parents = self._parentSelectionInstance(self.population,
-                                            variables=list(self.toBeSampled),
-                                            fitness=self.popFitVals,
-                                            kSelection=self._kSelection,
-                                            nParents=self._nParents,
-                                            rank=self.popRanks,
-                                            crowdDistance=self.popCrowdingDist,
-                                            objVar=self._objectiveVar,
-                                            isMultiObjective=True)
-
-    childrenXover = self._crossoverInstance(parents=parents,
-                                            variables=list(self.toBeSampled),
-                                            crossoverProb=self._crossoverProb,
-                                            points=self._crossoverPoints,
-                                            distDict=self.distDict)
-
-    childrenMutated = self._mutationInstance(offspring=childrenXover,
-                                             distDict=self.distDict,
-                                             locs=self._mutationLocs,
-                                             mutationProb=self._effectiveMutationProb(),
-                                             variables=list(self.toBeSampled))
-
-    needsRepair = False
-    for chrom in range(min(self._nChildren, len(childrenMutated))):
-      unique = set(childrenMutated.data[chrom, :])
-      if len(childrenMutated.data[chrom, :]) != len(unique):
-        for var in self.toBeSampled:
-          if (hasattr(self.distDict[var], 'strategy') and
-              self.distDict[var].strategy == 'withoutReplacement'):
-            needsRepair = True
-            break
-      if needsRepair:
-        break
-
-    if needsRepair:
-      children = self._repairInstance(childrenMutated,
-                                      variables=list(self.toBeSampled),
-                                      distInfo=self.distDict)
-    else:
-      children = childrenMutated
-
-    children = children[:self._populationSize, :]
-    daChildren = xr.DataArray(children,
-                              dims=['chromosome', 'Gene'],
-                              coords={'chromosome': np.arange(np.shape(children)[0]),
-                                      'Gene': list(self.toBeSampled)})
-
-    for i in range(self.batch):
-      newRlz = {}
-      for _, var in enumerate(self.toBeSampled.keys()):
-        newRlz[var] = float(daChildren.loc[i, var].values)
-      self._submitRun(newRlz, traj, self.getIteration(traj))
-
-    self.prevPopInputs = deepcopy(self.population)
+    self._spawnNextGeneration(traj, info, rlz)
