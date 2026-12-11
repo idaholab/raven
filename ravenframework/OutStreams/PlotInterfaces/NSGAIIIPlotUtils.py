@@ -11,127 +11,98 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Shared math helpers for NSGA-III visual diagnostics."""
+"""
+  Shared helpers for the NSGA-III diagnostic plots.
 
-from math import comb
+  The plots must show the reference directions, normalization and association the optimizer
+  actually used, so these helpers call the optimizer's own operator handlers instead of carrying a
+  second copy of the math (an earlier copy built a different reference set: 48 directions where the
+  optimizer used 45 for 3 objectives and a population of 50).
+"""
 
 import numpy as np
 
-
-def generateReferenceDirections(numObjectives, populationSize):
-  """Replicates the simplex-lattice reference direction generator used in NSGA-III."""
-  def latticePoints(m, divisions):
-    points = []
-    def recurse(remaining, depth, acc):
-      if depth == m - 1:
-        acc.append(remaining)
-        points.append(np.array(acc, dtype=float) / divisions)
-        acc.pop()
-        return
-      for i in range(remaining + 1):
-        acc.append(i)
-        recurse(remaining - i, depth + 1, acc)
-        acc.pop()
-    recurse(divisions, 0, [])
-    return points
-
-  directions = []
-  H1 = 0
-  while True:
-    temp = comb(H1 + numObjectives - 1, numObjectives - 1)
-    if temp > populationSize or H1 > 20:
-      break
-    H1 += 1
-  H1 = max(H1 - 1, 1)
-  directions.extend(latticePoints(numObjectives, H1))
-
-  if len(directions) < populationSize:
-    H2 = 0
-    while True:
-      temp = comb(H2 + numObjectives - 1, numObjectives - 1)
-      if len(directions) + temp > populationSize or H2 > 10:
-        break
-      H2 += 1
-    H2 = max(H2 - 1, 0)
-    if H2 > 0:
-      second = latticePoints(numObjectives, H2)
-      offset = 1.0 / (2.0 * H2)
-      directions.extend([(np.array(p) + offset) / (1.0 + offset * numObjectives) for p in second])
-
-  directions = np.asarray(directions, dtype=float)
-  if directions.size == 0:
-    directions = np.eye(numObjectives)
-  norms = np.linalg.norm(directions, axis=1, keepdims=True)
-  norms[norms == 0.0] = 1.0
-  unitDirs = directions / norms
-  simplexDirs = directions.copy()
-  sums = simplexDirs.sum(axis=1, keepdims=True)
-  sums[sums == 0.0] = 1.0
-  simplexDirs = simplexDirs / sums
-  return unitDirs, simplexDirs
+from ...Optimizers.referenceDirectionHandlers import referenceDirectionHandlers
+from ...Optimizers.normalizationHandlers import normalizationHandlers
+from ...Optimizers.associationHandlers import associationHandlers
 
 
-def normalizeObjectives(values):
-  """Apply NSGA-III style objective normalisation."""
+class _PlotCaller:
+  """Minimal stand-in for the optimizer, so the handlers can run outside an optimization."""
+  def raiseAnError(self, etype, msg):
+    """
+      Raise the given error type, as the optimizer's raiseAnError would.
+      @ In, etype, type, exception class
+      @ In, msg, str, message
+      @ Out, None
+    """
+    raise etype(msg)
+
+
+_CALLER = _PlotCaller()
+
+
+def uniqueGenerationRows(subset, columns):
+  """
+    Keep one row per individual of a generation. The optimizer exports the last generation twice
+    (once as "accepted", once as "final"), so counting every row would double each niche.
+    @ In, subset, pandas.DataFrame, rows of one generation
+    @ In, columns, list, columns that identify an individual (objectives, plus genes when present)
+    @ Out, unique, pandas.DataFrame, the rows with duplicates on `columns` removed (first kept)
+  """
+  present = [c for c in columns if c in subset.columns]
+  return subset.drop_duplicates(subset=present) if present else subset
+
+
+def generateReferenceDirections(numObjectives, populationSize, kind='dasDennis'):
+  """
+    The optimizer's reference directions for this objective count and population size.
+    @ In, numObjectives, int, number of objectives
+    @ In, populationSize, int, the optimizer's population size
+    @ In, kind, str, optional, the <referenceDirections type="..."> the run used
+    @ Out, directions, np.ndarray, (nRef, numObjectives) reference points on the unit simplex
+  """
+  handler = referenceDirectionHandlers.returnInstance(_CALLER, kind)
+  return handler(_CALLER, numObjectives, populationSize)
+
+
+def normalizeObjectives(values, kind='hyperplane'):
+  """
+    The optimizer's objective normalization applied to one generation's survivors.
+    @ In, values, np.ndarray, (nPoints, nObjectives) minimization-space objective values
+    @ In, kind, str, optional, the <objectiveNormalization type="..."> the run used
+    @ Out, normalized, np.ndarray, (nPoints, nObjectives) normalized objectives
+  """
   if values.size == 0:
     return values
-  ideal = np.min(values, axis=0)
-  translated = values - ideal
-  extreme = _findExtremePoints(translated)
-  intercepts = _computeIntercepts(extreme, translated)
-  return _normalize(translated, intercepts)
+  handler = normalizationHandlers.returnInstance(_CALLER, kind)
+  return handler(_CALLER, np.asarray(values, dtype=float))
 
 
-def _findExtremePoints(translated):
-  if translated.size == 0:
-    return np.zeros((0, 0))
-  m = translated.shape[1]
-  weights = np.full((m, m), 1e-6)
-  np.fill_diagonal(weights, 1.0)
-  extremePoints = []
-  for weight in weights:
-    denom = np.where(weight == 0.0, 1e-12, weight)
-    asf = np.max(translated / denom, axis=1)
-    idx = int(np.argmin(asf))
-    extremePoints.append(translated[idx])
-  return np.array(extremePoints)
+def associatePoints(normalizedPoints, referenceDirs, kind='perpendicular'):
+  """
+    The optimizer's association of normalized points with reference directions.
+    @ In, normalizedPoints, np.ndarray, (nPoints, nObjectives) normalized objectives
+    @ In, referenceDirs, np.ndarray, (nRef, nObjectives) reference directions
+    @ In, kind, str, optional, the <association type="..."> the run used
+    @ Out, assocIndices, np.ndarray, (nPoints,) associated direction index per point
+    @ Out, distances, np.ndarray, (nPoints,) perpendicular distance to the associated line
+  """
+  handler = associationHandlers.returnInstance(_CALLER, kind)
+  return handler(_CALLER, normalizedPoints, referenceDirs)
 
 
-def _computeIntercepts(extremePoints, translated):
-  if translated.size == 0:
-    return np.ones(translated.shape[1] if translated.ndim > 1 else 1)
-  m = translated.shape[1]
-  intercepts = None
-  if extremePoints.shape[0] == m and np.linalg.matrix_rank(extremePoints) == m:
-    try:
-      u = np.ones(m)
-      solution = np.linalg.solve(extremePoints, u)
-      intercepts = 1.0 / solution
-    except Exception:
-      intercepts = None
-  if intercepts is None or np.any(np.isnan(intercepts)) or np.any(intercepts <= 1e-12):
-    intercepts = np.max(translated, axis=0)
-  intercepts = np.where(intercepts <= 1e-12, 1.0, intercepts)
-  return intercepts
-
-
-def _normalize(translated, intercepts):
-  normalized = translated / intercepts
-  normalized = np.where(np.isfinite(normalized), normalized, 0.0)
-  return np.clip(normalized, 0.0, None)
-
-
-def associatePoints(normalizedPoints, referenceDirs):
-  """Assign each sample to the nearest reference direction."""
-  if normalizedPoints.size == 0:
-    return np.array([], dtype=int), np.array([], dtype=float)
-  proj = np.dot(normalizedPoints, referenceDirs.T)
-  directionNorms = np.linalg.norm(referenceDirs, axis=1)
-  directionNorms[directionNorms == 0.0] = 1.0
-  proj = proj / directionNorms
-  normSq = np.sum(np.square(normalizedPoints), axis=1, keepdims=True)
-  distancesSq = normSq - np.square(proj)
-  distancesSq = np.clip(distancesSq, 0.0, None)
-  assocIndices = np.argmin(distancesSq, axis=1)
-  perpendicular = np.sqrt(distancesSq[np.arange(len(distancesSq)), assocIndices])
-  return assocIndices, perpendicular
+def minimizationSpace(values, objectives, maximize):
+  """
+    Put plotted objective values into the minimization space the optimizer niches in: the export
+    holds "max" objectives in the user's sign, so negate those (the optimizer multiplies them by -1).
+    @ In, values, np.ndarray, (nPoints, nObjectives) exported objective values, columns in `objectives` order
+    @ In, objectives, list, objective names, in column order
+    @ In, maximize, list, names of the objectives the run maximized (may be empty)
+    @ Out, minSpace, np.ndarray, (nPoints, nObjectives) minimization-space values
+  """
+  values = np.array(values, dtype=float, copy=True)
+  for j, name in enumerate(objectives):
+    if name in maximize:
+      values[:, j] = -values[:, j]
+  return values

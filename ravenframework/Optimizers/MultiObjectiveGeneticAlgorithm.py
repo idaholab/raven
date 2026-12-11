@@ -20,7 +20,7 @@ from copy import deepcopy
 import numpy as np
 import xarray as xr
 
-from ..utils import mathUtils, frontUtils, InputData, InputTypes
+from ..utils import mathUtils, frontUtils, randomUtils, InputData, InputTypes
 from ..utils.gaUtils import datasetToDataArray
 from .GeneticAlgorithm import GeneticAlgorithm
 from .constraintHandling.constraintHandling import constraintHandling
@@ -33,7 +33,9 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
   # Registry of concrete multi-objective algorithms keyed by the input 'type' value
   # (e.g. 'NSGA-II' -> NSGAII). Populated by Optimizers.Factory. Selecting the algorithm
   # via <MultiObjectiveGeneticAlgorithm type="..."> keeps every concrete algorithm a
-  # subclass of this base, so adding one (e.g. NSGA-III) is a subclass plus one registration.
+  # subclass of this base. Adding one (e.g. NSGA-III) takes the subclass, its registration here, its
+  # nodes in developer_tools/XSDSchemas/Optimizers.xsd, and its section in
+  # doc/user_manual/generated/generateOptimizerDoc.py (then regenerate optimizer.tex).
   knownAlgorithms = {}
 
   @classmethod
@@ -187,22 +189,19 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     specs.description = r"""The \xmlNode{MultiObjectiveGeneticAlgorithm} augments \xmlNode{GeneticAlgorithm} with the
                             operators required to evolve Pareto-optimal populations. It enables non-dominated sorting,
                             crowding-distance survivor selection, and multi-objective convergence metrics that are shared
-                            by concrete algorithms selected through the \xmlAttr{type} attribute, such as NSGA-II.\\
-
-                            Non-dominated Sorting Genetic Algorithm II (NSGA-II) is a variant of GAs designed for multiobjective optimization problems.
-                            NSGA-II extends traditional GAs by incorporating a ranking-based approach and crowding distance estimation to maintain a diverse set of
-                            non-dominated (Pareto-optimal) solutions. This enables NSGA-II to efficiently explore trade-offs between conflicting objectives,
-                            providing decision-makers with a comprehensive view of the problem's solution space. More information about NSGA-II can be found in:\\
-
-                            Deb, Kalyanmoy, et al. ``A fast and elitist multiobjective genetic algorithm: NSGA-II.'' IEEE transactions on evolutionary computation 6.2 (2002): 182-197.\\
+                            by concrete algorithms selected through the \xmlAttr{type} attribute: \xmlString{NSGA-II}
+                            (the default) and \xmlString{NSGA-III}. The options below are common to every algorithm; the
+                            nodes that only one algorithm reads are listed in that algorithm's subsection.\\
 
                             Internally, objectives declared as \texttt{max} are multiplied by -1 before Pareto ranking, crowding-distance
                             calculation and convergence checks (\texttt{minObjVals}); exported objective values use the requested convention.
-                            Survivor selection must be \textit{rankNcrowdingBased} and parent selection \textit{tournamentSelection}."""
+                            Survivor selection must be \textit{rankNcrowdingBased}. NSGA-II mates by \textit{tournamentSelection}
+                            (the crowded-comparison tournament); NSGA-III always mates by \textit{randomMating}."""
     specs.addParam('type', param_type=InputTypes.makeEnumType('multiObjectiveGA', 'multiObjectiveGAType',
         list(cls.knownAlgorithms.keys()) or ['NSGA-II']), required=False, default='NSGA-II',
-        descr=r"""selects the concrete multi-objective genetic algorithm to run. Currently \xmlString{NSGA-II}
-                  (Non-dominated Sorting Genetic Algorithm II) is available. Defaults to \xmlString{NSGA-II}.""")
+        descr=r"""selects the concrete multi-objective genetic algorithm to run: \xmlString{NSGA-II}
+                  (Non-dominated Sorting Genetic Algorithm II, Deb et al. 2002) or \xmlString{NSGA-III}
+                  (reference-point NSGA-III, Deb and Jain 2014). Defaults to \xmlString{NSGA-II}.""")
     objective = specs.getSub('objective')
     if objective is not None:
       objective.description = r"""List the objective variables that jointly define the Pareto front. Two or more
@@ -582,10 +581,9 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     self._multiObjectiveAlgorithm = paramInput.parameterValues.get('type', 'NSGA-II')
     if not self._isMultiObjective:
       self.raiseAnError(IOError, 'At least two objectives are required for a multi-objective genetic algorithm.')
-    if self._parentSelectionType != 'tournamentSelection':
-      self.raiseAnError(IOError, 'Multi-objective genetic algorithms currently support only "tournamentSelection" as <parentSelection>.')
-    if self._survivorSelectionType != 'rankNcrowdingBased':
-      self.raiseAnError(IOError, 'Multi-objective genetic algorithms require <survivorSelection> to be "rankNcrowdingBased".')
+    # <parentSelection> and <survivorSelection> are checked by each algorithm (NSGAII / NSGAIII.handleInput):
+    # NSGA-II needs the crowded tournament and rank-and-crowding survival, NSGA-III mates at random and
+    # survives by reference points, so the two algorithms accept different settings.
     if 'hypervolume' in self._convergenceCriteria and len(self._objectiveVar) >= 5:
       # exact hypervolume (HSO) is exponential in the number of objectives: say so before the run starts
       self.raiseAWarning(f'The hypervolume convergence check is exact but its cost grows exponentially with the '
@@ -716,6 +714,42 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     elif self.multiBestCD is not None:
       toAdd['CD'] = np.atleast_1d(self.multiBestCD)
     return toAdd
+
+  def _effectiveMutationProb(self):
+    """
+      Return the mutation probability to use this generation. With adaptive mutation enabled it is
+      annealed linearly from the configured mutationProb (first generation) to the requested final
+      value (last generation), defaulting the final value to 1/nVariables. Shared by every concrete
+      multi-objective algorithm (NSGA-II, NSGA-III).
+      @ In, None
+      @ Out, prob, float, mutation probability for the current generation.
+    """
+    if not getattr(self, '_adaptiveMutation', False):
+      return self._mutationProb
+    if self.limit and self.limit > 1:
+      progress = min(1.0, max(0.0, (self.counter - 1) / (self.limit - 1)))
+    else:
+      progress = 0.0
+    nVariables = max(1, len(self.toBeSampled))
+    finalProb = self._adaptiveMutationFinal if self._adaptiveMutationFinal is not None else 1.0 / nVariables
+    return self._mutationProb + (finalProb - self._mutationProb) * progress
+
+  def _rankingConstraintVals(self, constraintData):
+    """
+      Return the constraint values to use for this generation's non-dominated sort. Normally this is
+      the supplied constraint data, but under stochastic ranking (Runarsson & Yao) the constraints are
+      ignored (None) with probability pf so the generation is ranked by objectives only, stochastically
+      balancing objective progress against feasibility. Drawing the coin here consumes one RNG sample
+      per generation; with stochastic ranking disabled the data passes through unchanged (no draw).
+      Shared by every concrete multi-objective algorithm (NSGA-II, NSGA-III).
+      @ In, constraintData, np.array, constraint values for the population being ranked.
+      @ Out, constraintVals, np.array or None, constraint values, or None to rank by objectives only.
+    """
+    if not getattr(self, '_stochasticRanking', False):
+      return constraintData
+    if float(randomUtils.random(dim=1, samples=1)) < self._stochasticRankingPf:
+      return None
+    return constraintData
 
   def _collectOptPointMulti(self, rlz, population, rank, CD, minObjVals, fitVals, constraintVals):
     """
@@ -1094,6 +1128,109 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
       @ Out, None
     """
     raise NotImplementedError(f'{self.__class__.__name__} must implement "_processGeneration".')
+
+  def _recombine(self):
+    """
+      Select parents and cross them over. The default is RAVEN's scheme: _nParents parents, every
+      pairing of them crossed (2 * comb(_nParents, 2) children), the first populationSize kept. NSGA-III
+      overrides it with the independent pairs of Deb & Jain (2014).
+      @ In, None
+      @ Out, children, xr.DataArray, children before mutation (chromosome x Gene)
+    """
+    parents = self._parentSelectionInstance(self.population,
+                                            variables=list(self.toBeSampled),
+                                            fitness=self.popFitVals,
+                                            kSelection=self._kSelection,
+                                            nParents=self._nParents,
+                                            rank=self.popRanks,
+                                            crowdDistance=self.popCrowdingDist,
+                                            objVar=self._objectiveVar,
+                                            isMultiObjective=True)
+    return self._crossoverInstance(parents=parents,
+                                   variables=list(self.toBeSampled),
+                                   crossoverProb=self._crossoverProb,
+                                   points=self._crossoverPoints,
+                                   distDict=self.distDict,
+                                   files=self.assemblerDict['Files'], # plugin operators (e.g. PRLO) read their data files from here
+                                   **self._crossoverOptions)
+
+  def _spawnNextGeneration(self, traj, info, rlz):
+    """
+      The part of a generation every multi-objective algorithm shares once its survivors are in
+      self.population / popRanks / popCrowdingDist / popMinObjVals / popFitVals / popConstraintVals:
+      export the generation, check convergence, select parents, cross over, mutate, repair
+      permutation genes when needed, and submit the children. NSGA-II and NSGA-III differ only in how
+      they choose the survivors and in the parent-selection operator they set up in handleInput.
+      @ In, traj, int, the trajectory being advanced
+      @ In, info, dict, identifier of the realization being processed
+      @ In, rlz, xr.Dataset, evaluated realizations for the current generation
+      @ Out, None
+    """
+    self.popAgesArray = np.array(self.popAges)
+
+    if not hasattr(self, 'prevPopInputs') or self.prevPopInputs is None:
+      self.prevPopInputs = None
+
+    self._collectOptPointMulti(rlz,
+                               self.population,
+                               self.popRanks,
+                               self.popCrowdingDist,
+                               self.popMinObjVals,
+                               self.popFitVals,
+                               self.popConstraintVals)
+
+    self._resolveNewGeneration(traj,
+                               rlz,
+                               info,
+                               self.prevPopInputs,
+                               self.popMinObjVals,
+                               self.popFitVals,
+                               self.popConstraintVals,
+                               self.popRanks,
+                               self.popCrowdingDist)
+
+    childrenXover = self._recombine()
+
+    childrenMutated = self._mutationInstance(childrenXover, self.distDict, # positional: plugin mutators may name these offSprings/distDict
+                                             locs=self._mutationLocs,
+                                             mutationProb=self._effectiveMutationProb(),
+                                             variables=list(self.toBeSampled),
+                                             files=self.assemblerDict['Files'],
+                                             **self._mutationOptions)
+
+    needsRepair = False
+    for chrom in range(min(self._nChildren, len(childrenMutated))):
+      unique = set(childrenMutated.data[chrom, :])
+      if len(childrenMutated.data[chrom, :]) != len(unique):
+        for var in self.toBeSampled:
+          if (hasattr(self.distDict[var], 'strategy') and
+              self.distDict[var].strategy == 'withoutReplacement'):
+            needsRepair = True
+            break
+      if needsRepair:
+        break
+
+    if needsRepair:
+      children = self._repairInstance(childrenMutated,
+                                      variables=list(self.toBeSampled),
+                                      distInfo=self.distDict)
+    else:
+      children = childrenMutated
+
+    children = children[:self._populationSize, :]
+
+    daChildren = xr.DataArray(children,
+                              dims=['chromosome', 'Gene'],
+                              coords={'chromosome': np.arange(np.shape(children)[0]),
+                                      'Gene': list(self.toBeSampled)})
+
+    for i in range(self.batch):
+      newRlz = {}
+      for _, var in enumerate(self.toBeSampled.keys()):
+        newRlz[var] = float(daChildren.loc[i, var].values)
+      self._submitRun(newRlz, traj, self.getIteration(traj))
+
+    self.prevPopInputs = deepcopy(self.population)
 
   def _checkConvHypervolume(self, traj, **kwargs):
     r"""

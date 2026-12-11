@@ -334,6 +334,8 @@ class GeneticAlgorithm(RavenSampled):
     self._mutationType = None                                    # type of the mutation process chosen
     self._mutationLocs = None                                    # point where mutation process will happen
     self._mutationProb = None                                    # probability of mutation process will happen
+    self._crossoverOptions = {}                                  # optional operator settings (e.g. eta for sbxCrossover)
+    self._mutationOptions = {}                                   # optional operator settings (e.g. eta for polynomialMutator)
     self._mutationInstance = None                                # instance of the mutation process chosen
     self._survivorSelectionType = None                           # type of the survivor selection process chosen
     self._survivorSelectionInstance = None                       # instance of the survivor selection process chosen
@@ -407,7 +409,7 @@ class GeneticAlgorithm(RavenSampled):
     #NOTE An indicator saying whather GA will handle constraint hardly or softly will be upgraded later @JunyungKim
     # Parent Selection
     parentSelection = InputData.parameterInputFactory('parentSelection', strictMode=True,
-        contentType=InputTypes.makeEnumType('parentSelection','parentSelectionType',['rouletteWheel','tournamentSelection','rankSelection']),
+        contentType=InputTypes.makeEnumType('parentSelection','parentSelectionType',['rouletteWheel','tournamentSelection','rankSelection','randomMating']),
         printPriority=108,
         descr=r"""A node containing the criterion based on which the parents are selected. This can be a fitness proportional selection for all methods.
                   The number of parents (i.e., nParents) is computed such that the population size is kept constant. \\\\
@@ -415,7 +417,7 @@ class GeneticAlgorithm(RavenSampled):
                   The number of children (i.e., nChildren) is computed by \\\\
                   $nChildren = 2 \times {nParents \choose 2} = nParents \times (nParents-1) = popSize$ \\\\
                   This will result in a popSize a little larger than the initial one, and the excessive children will be later thrawn away and only the first popSize child will be kept. \\\\
-                  You can choose three options for parentSelection:
+                  You can choose these options for parentSelection:
                       \begin{itemize}
                           \item \textit{rouletteWheel} - fitness-proportionate selection: each chromosome is chosen with
                           probability proportional to its fitness. If any fitness is negative, the fitness is first shifted
@@ -427,6 +429,10 @@ class GeneticAlgorithm(RavenSampled):
                           \item \textit{rankSelection} - linear ranking: chromosomes are ranked by fitness, from 1 (worst) to
                           $popSize$ (best), and chosen with probability proportional to their rank. Only the order of the
                           fitness values matters, not their scale; equal fitness values share their average rank.
+                          \item \textit{randomMating} - every parent is drawn uniformly at random from the population, with
+                          no selection pressure. This is the mating of NSGA-III (Deb and Jain, 2014), which keeps diversity
+                          in its survival step instead; \xmlNode{MultiObjectiveGeneticAlgorithm} with type NSGA-III always
+                          uses it.
                       \end{itemize}
                   """)
     GAparams.addSub(parentSelection)
@@ -469,6 +475,20 @@ class GeneticAlgorithm(RavenSampled):
     crossoverProbability.addParam("type", InputTypes.makeEnumType('crossoverProbability','crossoverProbabilityType',['static','adaptive']), False,
                        descr="type of crossover operation to be used (e.g., static,adaptive)")
     crossover.addSub(crossoverProbability)
+    crossoverEta = InputData.parameterInputFactory('eta', strictMode=True,
+        contentType=InputTypes.FloatType,
+        printPriority=108,
+        descr=r"""distribution index $\eta$ of \textit{sbxCrossover}: larger values keep the children closer to
+        their parents. Ignored by the other crossover types. Deb and Jain (2014) use 30 for NSGA-III.
+        \default{15}""")
+    crossover.addSub(crossoverEta)
+    crossoverProbVar = InputData.parameterInputFactory('probVar', strictMode=True,
+        contentType=InputTypes.FloatType,
+        printPriority=108,
+        descr=r"""for \textit{sbxCrossover}, the probability that each gene of a crossed pair is recombined;
+        the other genes pass to the children unchanged. Deb's reference SBX uses 0.5, which matters on
+        problems with many variables. Ignored by the other crossover types. \default{1.0}""")
+    crossover.addSub(crossoverProbVar)
     reproduction.addSub(crossover)
     # 2.  Mutation
     mutation = InputData.parameterInputFactory('mutation', strictMode=True,
@@ -499,6 +519,12 @@ class GeneticAlgorithm(RavenSampled):
     mutationProbability.addParam("type", InputTypes.makeEnumType('mutationProbability','mutationProbabilityType',['static','adaptive']), False,
                        descr="type of mutation probability operation to be used (e.g., static, adaptive)")
     mutation.addSub(mutationProbability)
+    mutationEta = InputData.parameterInputFactory('eta', strictMode=True,
+        contentType=InputTypes.FloatType,
+        printPriority=108,
+        descr=r"""distribution index $\eta$ of \textit{polynomialMutator}: larger values give smaller
+        perturbations. Ignored by the other mutation types. Deb and Jain (2014) use 20. \default{20}""")
+    mutation.addSub(mutationEta)
     reproduction.addSub(mutation)
     GAparams.addSub(reproduction)
 
@@ -679,6 +705,14 @@ class GeneticAlgorithm(RavenSampled):
     else:
       self._crossoverPoints = crossoverNode.findFirst('points').value
     self._crossoverProb = crossoverNode.findFirst('crossoverProb').value
+    self._crossoverOptions = {}
+    if crossoverNode.findFirst('eta') is not None:
+      self._crossoverOptions['eta'] = crossoverNode.findFirst('eta').value
+    if crossoverNode.findFirst('probVar') is not None:
+      probVar = crossoverNode.findFirst('probVar').value
+      if not 0.0 < probVar <= 1.0:
+        self.raiseAnError(IOError, f'<crossover><probVar> must be in (0, 1]; got {probVar}.')
+      self._crossoverOptions['probVar'] = probVar
     self._crossoverInstance = crossoversReturnInstance(self,name = self._crossoverType)
 
     ####################################################################################
@@ -691,6 +725,9 @@ class GeneticAlgorithm(RavenSampled):
     else:
       self._mutationLocs = mutationNode.findFirst('locs').value
     self._mutationProb = mutationNode.findFirst('mutationProb').value
+    self._mutationOptions = {}
+    if mutationNode.findFirst('eta') is not None:
+      self._mutationOptions['eta'] = mutationNode.findFirst('eta').value
     self._mutationInstance = mutatorsReturnInstance(self,name = self._mutationType)
 
     ####################################################################################
@@ -773,8 +810,13 @@ class GeneticAlgorithm(RavenSampled):
         else:
           self._convergenceCriteria[sub.name] = sub.value
     if not self._convergenceCriteria:
-      self.raiseAWarning('No convergence criteria given; using defaults.')
-      self._convergenceCriteria['objective'] = 1e-6
+      if self._isMultiObjective:
+        # one target value cannot describe a Pareto front (and the objective check expects a value per
+        # objective), so a multi-objective run without criteria runs to its generation <limit>
+        self.raiseAWarning('No convergence criteria given; the run stops at the generation <limit>.')
+      else:
+        self.raiseAWarning('No convergence criteria given; using defaults.')
+        self._convergenceCriteria['objective'] = 1e-6
     if self._requiredPersistence is None:
       self.raiseADebug('No persistence given; setting to 1.')
       self._requiredPersistence = 1
@@ -1073,14 +1115,16 @@ class GeneticAlgorithm(RavenSampled):
                                               crossoverProb=self._crossoverProb,
                                               points=self._crossoverPoints,
                                               distDict=self.distDict,
-                                              files=self.assemblerDict['Files']) # plugin operators (e.g. PRLO) read their data files from here
+                                              files=self.assemblerDict['Files'], # plugin operators (e.g. PRLO) read their data files from here
+                                              **self._crossoverOptions)
 
       # Mutation
       childrenMutated = self._mutationInstance(childrenXover, self.distDict, # positional: plugin mutators may name these offSprings/distDict
                                                locs=self._mutationLocs,
                                                mutationProb=self._mutationProb,
                                                variables=list(self.toBeSampled),
-                                               files=self.assemblerDict['Files'])
+                                               files=self.assemblerDict['Files'],
+                                               **self._mutationOptions)
 
       # ============================================================
       # PART G: Repair (if needed)
