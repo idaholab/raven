@@ -337,6 +337,7 @@ class GeneticAlgorithm(RavenSampled):
     self._mutationInstance = None                                # instance of the mutation process chosen
     self._survivorSelectionType = None                           # type of the survivor selection process chosen
     self._survivorSelectionInstance = None                       # instance of the survivor selection process chosen
+    self._elitism = 0                                            # number of top-fitness individuals guaranteed to survive, applied after survivorSelection
     self._fitnessType = None                                     # type of the fitness calculation chosen
     self._objCoeff = None                                        # weight coefficients of objectives for fitness calculation
     self._objectiveVar = None                                    # objective variable names
@@ -516,6 +517,19 @@ class GeneticAlgorithm(RavenSampled):
                     crowding distance. It is required by, and only valid for, \xmlNode{MultiObjectiveGeneticAlgorithm}.
                   \end{itemize}""")
     GAparams.addSub(survivorSelection)
+
+    # Elitism (optional, independent of which survivorSelection is chosen)
+    elitism = InputData.parameterInputFactory('elitism', contentType=InputTypes.IntegerType,
+        strictMode=True,
+        printPriority=108,
+        descr=r"""Optional. The number of top-fitness individuals from the combined parent+offspring pool that
+              are guaranteed a place in the next generation, regardless of what \xmlNode{survivorSelection} would
+              otherwise have chosen. Applied as a final correction after \xmlNode{survivorSelection} runs, so it
+              composes with any of \textit{fitnessBased}, \textit{ageBased}, or \textit{rankNcrowdingBased}. This
+              is most useful with \textit{ageBased}, which otherwise gives no guarantee that the best point found
+              so far survives age-based replacement. If omitted, no elitism correction is applied (unchanged prior
+              behavior). \default{0}""")
+    GAparams.addSub(elitism)
 
     # Fitness
     fitness = InputData.parameterInputFactory('fitness', strictMode=True,
@@ -702,6 +716,9 @@ class GeneticAlgorithm(RavenSampled):
     if self._survivorSelectionType == 'rankNcrowdingBased' and not self._canBeMultiObjective():
       self.raiseAnError(IOError, '"rankNcrowdingBased" in <survivorSelection> is the multi-objective survivor selection; '
                         'use <MultiObjectiveGeneticAlgorithm type="NSGA-II"> for it, or "fitnessBased"/"ageBased" here.')
+    elitismNode = gaParamsNode.findFirst('elitism')
+    if elitismNode is not None:
+      self._elitism = elitismNode.value
 
     ####################################################################################
     # fitness node                                                                     #
