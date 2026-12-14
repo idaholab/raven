@@ -528,7 +528,9 @@ class GeneticAlgorithm(RavenSampled):
               composes with either \textit{fitnessBased} or \textit{ageBased}. This is most useful with
               \textit{ageBased}, which otherwise gives no guarantee that the best point found so far survives
               age-based replacement. \textbf{Not supported} for multi-objective GAs (\xmlNode{MultiObjectiveGeneticAlgorithm},
-              and therefore \textit{rankNcrowdingBased}); setting it there raises an input error. If omitted, no
+              and therefore \textit{rankNcrowdingBased}); setting it there raises an input error. Setting it large
+              relative to \xmlNode{populationSize} causes severe premature convergence, since the same top
+              individuals are re-inserted every generation; a warning is raised at that point. If omitted, no
               elitism correction is applied (unchanged prior behavior). \default{0}""")
     GAparams.addSub(elitism)
 
@@ -726,6 +728,10 @@ class GeneticAlgorithm(RavenSampled):
         self.raiseAnError(IOError, '<elitism> is not yet supported for multi-objective GAs (it is only applied by '
                           'singleObjSurvivorSelect, which NSGA-II/MultiObjectiveGeneticAlgorithm does not use); '
                           'remove <elitism> or set it to 0.')
+      if self._elitism >= 0.5 * self._populationSize:
+        self.raiseAWarning(f'<elitism>{self._elitism}</elitism> is large relative to <populationSize>'
+                            f'{self._populationSize}</populationSize>; this can cause severe premature '
+                            'convergence by repeatedly re-inserting the same top individuals.')
 
     ####################################################################################
     # fitness node                                                                     #
