@@ -719,6 +719,8 @@ class GeneticAlgorithm(RavenSampled):
     elitismNode = gaParamsNode.findFirst('elitism')
     if elitismNode is not None:
       self._elitism = elitismNode.value
+      if self._elitism < 0:
+        self.raiseAnError(IOError, '<elitism> must be a non-negative integer, got {}.'.format(self._elitism))
 
     ####################################################################################
     # fitness node                                                                     #
