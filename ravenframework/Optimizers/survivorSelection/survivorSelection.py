@@ -128,7 +128,12 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
     eliteGenes = combinedPop[eliteIdx]
     # Already present in the post-selection population? Claim the first unclaimed matching slot
     # so a later, lower-fitness elite cannot steal the same slot out from under an earlier one.
-    matches = np.where(np.all(np.isclose(newPop, eliteGenes[np.newaxis, :], rtol=1e-9, atol=1e-12), axis=1))[0]
+    # Genes-only matching can't distinguish two distinct individuals with identical chromosomes
+    # (duplicate genes in a small/discrete search space); also requiring the fitness to match
+    # narrows, but does not eliminate, that false-positive window.
+    geneMatches = np.all(np.isclose(newPop, eliteGenes[np.newaxis, :], rtol=1e-9, atol=1e-12), axis=1)
+    fitMatches = np.isclose(newFitVals, combinedFit[eliteIdx], rtol=1e-9, atol=1e-12)
+    matches = np.where(geneMatches & fitMatches)[0]
     matched = next((idx for idx in matches if idx not in claimedSlots), None)
     if matched is not None:
       claimedSlots.add(matched)
