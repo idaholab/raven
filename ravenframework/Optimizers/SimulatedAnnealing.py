@@ -549,6 +549,22 @@ class SimulatedAnnealing(RavenSampled):
       self._convergenceInfo[traj]['persistence'] = 0
       self.raiseADebug(f'Resetting convergence for trajectory {traj}.')
 
+  def _getFixedSolutionExportMeta(self):
+    """
+      Lists the extra SolutionExport metadata keys _addToSolutionExport always contributes:
+      Temp, fraction, amp_{var}/delta_{var} per sampled variable, every constant, and one
+      conv_{criterion} per convergence criterion.
+      @ In, None
+      @ Out, keys, list(str), metadata keys this class always contributes to the SolutionExport
+    """
+    keys = RavenSampled._getFixedSolutionExportMeta(self)
+    keys += ['Temp', 'fraction']
+    for var in self.toBeSampled:
+      keys += [f'amp_{var}', f'delta_{var}']
+    keys += list(self.constants.keys())
+    keys += [f'conv_{crit}' for crit in self._convergenceCriteria]
+    return keys
+
   def _addToSolutionExport(self, traj, rlz, acceptable):
     """
       Contributes additional entries to the solution export.

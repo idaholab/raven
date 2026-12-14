@@ -340,6 +340,18 @@ class RavenSampled(Optimizer):
         self._objMult[self._objectiveVar[i]] = 1
 
 
+  def _getFixedSolutionExportMeta(self):
+    """
+      Lists the extra SolutionExport metadata keys _updateSolutionExport/_addToSolutionExport
+      always contribute, beyond the Input/Output vars declared in the XML. Inheritors that
+      unconditionally add their own extra keys (e.g. GeneticAlgorithm's AHDp/AHD/HDSM/conv_*)
+      should override this and extend the list returned here, rather than duplicating
+      'modelRuns'/'rejectReason'.
+      @ In, None
+      @ Out, keys, list(str), metadata keys this class always contributes to the SolutionExport
+    """
+    return ['modelRuns', 'rejectReason']
+
   def initialize(self, externalSeeding=None, solutionExport=None):
     """
       This function should be called every time a clean optimizer is needed. Called before takeAstep in <Step>
@@ -353,6 +365,14 @@ class RavenSampled(Optimizer):
     # Set default checkpoint file path now that self.name is available
     if self._writeCheckpointEnabled and self._checkpointFile is None:
       self._checkpointFile = f'{self.name}.ravenrst'
+    # solutionExport.addRealization() builds its row-storage collector sized to whatever vars
+    # are registered at the time of its first call. Pre-register every metadata key
+    # _updateSolutionExport/_addToSolutionExport can ever contribute, BEFORE any SolutionExport
+    # row -- restored or live -- is ever added, so the collector's width is correct from its
+    # very first row either way. Functional constraints are populated by Optimizer.initialize()
+    # just above, so self._constraintFunctions/_impConstraintFunctions are available here.
+    if solutionExport is not None:
+      solutionExport.addExpectedMeta(self._getFixedSolutionExportMeta(), overwrite=True, printByDefault=False)
     # If a restart file was provided, restore optimizer state (assembler objects are live at this point)
     if self._restartFromFile is not None:
       self._restoreFromCheckpoint()

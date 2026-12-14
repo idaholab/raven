@@ -1403,6 +1403,15 @@ class DataSet(DataObject):
                   + ' This may cause problems with other entities in RAVEN.')
               varData = self._collector[:,v][:]
               dtype = object
+            # dtype was cached (self.types) from this variable's first-ever realization, so a
+            # later row carrying a genuinely different type for the same var fails the cast
+            # instead of hitting the NaN branch above. Fall back to 'object' here too, the same
+            # way the NaN case does, rather than erroring only because the failure mode differs.
+            elif dtype != object:
+              self.raiseAWarning(f'Could not cast variable "{var}" to "{dtype}" ({e}); '
+                  'switching to "object" type since its values are not uniformly that type.')
+              varData = self._collector[:,v][:]
+              dtype = object
             # otherwise, let error be raised.
             else:
               raise e

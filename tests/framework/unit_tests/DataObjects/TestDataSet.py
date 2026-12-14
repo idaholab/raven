@@ -1118,6 +1118,30 @@ dataSF3._setScalingFactors()
 checkTrue('scaling skips non-numeric variable', 'tag' not in dataSF3._scaleFactors)
 checkTrue('scaling keeps numeric variable', 'x' in dataSF3._scaleFactors)
 
+######################################
+#  dtype cast fallback (TEST-1, review-panel PR #2667): a column's dtype is cached from its
+#  FIRST realization. A later row carrying a genuinely different, non-NaN type for the same
+#  variable (e.g. a RavenSampled optimizer's status column: numeric-looking values for most
+#  rows, but a literal string like 'final' for the trajectory's closing row) must fall back to
+#  object dtype with a warning, not raise.
+xml = createElement('DataSet', attrib={'name':'dtypeFallback'})
+xml.append(createElement('Input', text='x'))
+xml.append(createElement('Output', text='status'))
+dataDT = DataObjects.DataSet()
+dataDT.messageHandler = mh
+dataDT._readMoreXML(xml)
+dataDT.addRealization({'x':np.array([1.0]), 'status':np.array([0])})
+dataDT.addRealization({'x':np.array([2.0]), 'status':np.array([1])})
+dataDT.addRealization({'x':np.array([3.0]), 'status':np.array(['final'])})
+ds = dataDT.asDataset()
+checkTrue('dtype fallback does not raise and produces a dataset', ds is not None)
+checkSame('dtype fallback switches to object dtype', str(ds['status'].dtype), 'object')
+_statusVals = list(ds['status'].values)
+checkTrue('dtype fallback preserves row count', len(_statusVals) == 3)
+checkSame('dtype fallback preserves row 0 value', _statusVals[0], 0)
+checkSame('dtype fallback preserves row 1 value', _statusVals[1], 1)
+checkSame('dtype fallback preserves row 2 value', _statusVals[2], 'final')
+
 print(results)
 
 sys.exit(results["fail"])

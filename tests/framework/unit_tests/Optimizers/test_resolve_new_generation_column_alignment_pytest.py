@@ -104,13 +104,14 @@ def test_output_columns_follow_the_matched_individual_not_the_row_index():
   assert byX[1]['obj'] == -1.0
 
 
-def test_carried_over_parent_falls_back_to_its_own_row_index():
+def test_carried_over_parent_gets_nan_response_not_a_borrowed_row():
   """
     A survivor with no rlz row this generation (a parent carried over unchanged from an earlier
-    generation, reported by the survivor selector as None in popOffspringRowIdx) falls back to
-    row i of rlz for its non-overridden columns, since there is no better alignment available
-    without the parent's own output history -- this is a pre-existing limitation, not something
-    this fix introduces, and the fallback must not raise.
+    generation, reported by the survivor selector as None in popOffspringRowIdx) has no
+    individual to source non-overridden columns from. Borrowing row i of this generation's rlz
+    (as an earlier version of this fix did) would read an unrelated offspring's output, since
+    rlz rows belong to the new offspring batch, not to carried-over elites -- so those columns
+    must be NaN instead.
   """
   ga, exported = _makeGA()
 
@@ -137,6 +138,55 @@ def test_carried_over_parent_falls_back_to_its_own_row_index():
   assert len(exported) == 1
   assert exported[0]['x'] == 5.0
   assert exported[0]['obj'] == -5.0
+  # 'response' isn't overridden by chromosome/objective/fitness/age handling, so an elite with
+  # no rlz row of its own must get NaN there, not rlz row 0's unrelated response (900.0).
+  assert np.isnan(exported[0]['response'])
+
+
+def test_multiple_carried_over_elites_each_get_nan_not_an_unrelated_offspring_row():
+  """
+    Regression for GA-1: with more than one carried-over elite (popOffspringRowIdx has several
+    None entries, as ageBased/fitnessBased report with <elitism> > 1), elites occupy the front
+    of the survivor array while the low-index rlz rows belong to the new offspring batch. A
+    plain `sourceIdx = i` fallback would read elite index 2's response from rlz row 2 -- an
+    unrelated offspring's output -- whenever elite count and offspring-row layout don't happen
+    to coincide. Every carried-over elite's non-overridden columns must be NaN instead. rlz and
+    the survivor population are both sized to populationSize (5), as they are in a real run
+    (every generation samples populationSize offspring, regardless of how many survive via
+    elitism), with the offspring's own realizations at rlz rows 3 and 4.
+  """
+  ga, exported = _makeGA()
+
+  rlz = xr.Dataset({
+    'x': xr.DataArray([91.0, 92.0, 93.0, 10.0, 20.0], dims=['RAVEN_sample_ID']),
+    'y': xr.DataArray([91.0, 92.0, 93.0, 10.0, 20.0], dims=['RAVEN_sample_ID']),
+    'obj': xr.DataArray([-91.0, -92.0, -93.0, -10.0, -20.0], dims=['RAVEN_sample_ID']),
+    'response': xr.DataArray([9100.0, 9200.0, 9300.0, 1000.0, 2000.0], dims=['RAVEN_sample_ID']),
+  })
+
+  # Survivor population: 3 carried-over elites (front slots), then the 2 offspring that actually
+  # produced rlz rows 3 and 4.
+  ga.population = xr.DataArray(
+    np.array([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0], [10.0, 10.0], [20.0, 20.0]], dtype=float),
+    dims=['chromosome', 'Gene'],
+    coords={'chromosome': [0, 1, 2, 3, 4], 'Gene': ['x', 'y']},
+  )
+  ga.popMinObjVals = [-1.0, -2.0, -3.0, -10.0, -20.0]
+  ga.popFitVals = xr.Dataset({'obj': xr.DataArray([0.1, 0.2, 0.3, 1.0, 2.0], dims=['chromosome'])})
+  ga.popAges = [5, 6, 7, 0, 0]
+  ga.popOffspringRowIdx = [None, None, None, 3, 4]
+
+  ga._resolveNewGeneration(0, rlz, {'step': 1}, None, None, None, None)
+
+  assert len(exported) == 5
+  elites = [row for row in exported if round(row['x']) in (1, 2, 3)]
+  assert len(elites) == 3
+  for row in elites:
+    assert np.isnan(row['response']), (
+        f"carried-over elite (x={row['x']}) must get NaN response, not a borrowed offspring row, got {row['response']}")
+  offspring = {round(row['x']): row for row in exported if round(row['x']) in (10, 20)}
+  assert offspring[10]['response'] == 1000.0
+  assert offspring[20]['response'] == 2000.0
 
 
 def test_duplicate_chromosome_survivors_each_get_their_own_rlz_row():
