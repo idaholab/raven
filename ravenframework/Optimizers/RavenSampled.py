@@ -365,19 +365,12 @@ class RavenSampled(Optimizer):
     # Set default checkpoint file path now that self.name is available
     if self._writeCheckpointEnabled and self._checkpointFile is None:
       self._checkpointFile = f'{self.name}.ravenrst'
-    # Pre-register every metadata key _updateSolutionExport/_addToSolutionExport can ever
-    # contribute (modelRuns/rejectReason, plus whatever an inheritor like GeneticAlgorithm's
-    # AHDp/AHD/HDSM/conv_*/ConstraintEvaluation_* always adds), BEFORE any SolutionExport row
-    # -- restored or live -- is ever added. solutionExport.addRealization() builds its
-    # row-storage collector sized to whatever vars are registered at the time of its first
-    # call; registering these keys only once they first actually appear in a live realization
-    # (the previous behavior) finds the collector already built narrower (e.g. from a
-    # checkpoint restore's rows, which can omit some of these) and the next addRealization
-    # errors with a width mismatch ("Need {old width} entries ... but got {new width}").
-    # Registering everything up front, independent of whether this is a fresh run or a
-    # restore, makes the collector's width correct from its very first row either way.
-    # Functional constraints are populated by Optimizer.initialize() just above, so
-    # self._constraintFunctions/_impConstraintFunctions are available here.
+    # solutionExport.addRealization() builds its row-storage collector sized to whatever vars
+    # are registered at the time of its first call. Pre-register every metadata key
+    # _updateSolutionExport/_addToSolutionExport can ever contribute, BEFORE any SolutionExport
+    # row -- restored or live -- is ever added, so the collector's width is correct from its
+    # very first row either way. Functional constraints are populated by Optimizer.initialize()
+    # just above, so self._constraintFunctions/_impConstraintFunctions are available here.
     if solutionExport is not None:
       solutionExport.addExpectedMeta(self._getFixedSolutionExportMeta(), overwrite=True, printByDefault=False)
     # If a restart file was provided, restore optimizer state (assembler objects are live at this point)

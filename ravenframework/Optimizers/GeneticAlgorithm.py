@@ -319,16 +319,9 @@ class GeneticAlgorithm(RavenSampled):
     self.bestPoint = None                                        # the best solution (chromosome) found among population in a specific batchId
     self.bestFitVal = None                                      # fitness value of the best solution found
     self._bestSnapshot = None                                    # cached survivor snapshot for final export alignment
-    self.multiBestMinObjVals = None                              # objective value(s) of the best solution found; None
-                                                                  # until _collectOptPoint sets a real np.array (see
-                                                                  # flush()/checkpoint restore, which rely on this same
-                                                                  # None sentinel -- initializing to {} here let a
-                                                                  # checkpoint taken before the first successful
-                                                                  # _collectOptPoint call serialize/restore the stale
-                                                                  # dict, and the next _collectOptPoint's `currentObj <=
-                                                                  # np.atleast_1d(self.multiBestMinObjVals)[0]` comparison
-                                                                  # crashed with "'<=' not supported between instances
-                                                                  # of 'float' and 'dict'")
+    self.multiBestMinObjVals = None                              # objective value(s) of the best solution found;
+                                                                  # None sentinel for "no prior best" (matches
+                                                                  # flush/_collectOptPoint's contract) -- do not init to {}
     self.minObjVals = None                                     # objective values of solutions
     self._populationSize = None                                  # number of population size
     self._parentSelectionType = None                             # type of the parent selection process chosen
@@ -1362,6 +1355,9 @@ class GeneticAlgorithm(RavenSampled):
       # would be ambiguous whenever two survivors share an identical chromosome.
       offspringRowIdx = getattr(self, 'popOffspringRowIdx', None)
 
+      # DataSet's backing store is fixed-width: every row written to the solution export must
+      # carry the SAME set of keys, so every var/fitness/age/constraint column below is written
+      # for every row, using NaN where no value is available, rather than omitted.
       for i in range(rlz.sizes['RAVEN_sample_ID']):
         varList = self._solutionExport.getVars('input') + self._solutionExport.getVars('output') + list(self.toBeSampled.keys())
         # Override sampled variables with the actual survivor values
@@ -1379,12 +1375,7 @@ class GeneticAlgorithm(RavenSampled):
         # offspring, while elites occupy the front of the survivor array), so write NaN instead.
         sourceIdx = offspringRowIdx[i] if offspringRowIdx is not None and i < len(offspringRowIdx) else None
         isElite = sourceIdx is None
-        # Every solution-export var must get a key here even when this generation's raw
-        # realization batch (rlz) doesn't carry it -- e.g. a dependent/bookkeeping var that
-        # only some generations populate. Omitting the key (as a plain `if var in
-        # rlz.data_vars` filter did) produces the same fixed-width cNDarray mismatch as the
-        # fitness/age/constraint omissions above, just for an arbitrary solution-export var
-        # instead of those specific ones.
+        # A dependent/bookkeeping var that only some generations populate still needs a key here.
         rlzDict = dict(
           (var, np.nan if isElite else (np.atleast_1d(rlz[var].data)[sourceIdx] if var in rlz.data_vars else np.nan))
           for var in set(varList)
@@ -1399,11 +1390,8 @@ class GeneticAlgorithm(RavenSampled):
         else:
           for j, objName in enumerate(self._objectiveVar):
             rlzDict[objName] = float(survivorObjs[j, i]) if survivorObjs.shape[1] > i else rlzDict.get(objName)
-        # Survivor fitness (single objective has a single fitness value). Same shrunk-population
-        # guard as above: popFitVals/popAges can be shorter than this generation's offspring batch.
-        # As with the constraint columns below, 'fitness'/'age' must be written for EVERY row
-        # (NaN when out of range) rather than omitted, since DataSet's backing cNDarray is
-        # fixed-width and a row missing either key produces the same width-mismatch crash.
+        # Survivor fitness (single objective has a single fitness value). popFitVals/popAges can
+        # be shorter than this generation's offspring batch.
         fitnessNames = list(self.popFitVals.keys()) if isinstance(self.popFitVals, xr.Dataset) else []
         if fitnessNames:
           inFitRange = i < self.popFitVals[fitnessNames[0]].data.shape[0]
@@ -1417,15 +1405,9 @@ class GeneticAlgorithm(RavenSampled):
         # Track survivor age and batchId if available
         rlzDict['age'] = self.popAges[i] if (self.popAges is not None and i < len(self.popAges)) else np.nan
         rlzDict['batchId'] = self.batchId
-        # Constraints. Same shrunk-population guard as population/popFitVals/popAges above:
-        # constraintVals is sized to the survivor population, which can be shorter than this
-        # generation's offspring batch (rlz.sizes['RAVEN_sample_ID']) once an earlier generation
-        # lost individuals to failed model runs and was never backfilled to populationSize.
-        # Every row written to the solution export must carry the SAME set of keys (DataSet's
-        # backing cNDarray is fixed-width), so every constraint name is written for every row,
-        # using NaN when this particular row falls outside constraintVals' guarded range,
-        # rather than omitting the key (which produced width-mismatched rows, e.g. 59 vs 60
-        # entries, and crashed DataSet.addRealization).
+        # Constraints. constraintVals is sized to the survivor population, which can be shorter
+        # than this generation's offspring batch once an earlier generation lost individuals to
+        # failed model runs and was never backfilled to populationSize.
         if hasattr(constraintVals, 'coords') and 'Constraint' in constraintVals.coords:
           inRange = i < constraintVals.data.shape[0]
           for ind, consName in enumerate(constraintVals['Constraint'].values):
