@@ -706,6 +706,24 @@ class GradientDescent(RavenSampled):
       self._convergenceInfo[traj]['persistence'] = 0
       self.raiseADebug(f'Resetting convergence for trajectory {traj}.')
 
+  def _getFixedSolutionExportMeta(self):
+    """
+      Lists the extra SolutionExport metadata keys _addToSolutionExport always contributes:
+      stepSize, one conv_{criterion} per convergence criterion (including 'persistence', a
+      fixed key set in initializeTrajectory, not itself one of self._convergenceCriteria but
+      always emitted below), plus whatever the active gradient/step instances always add. Calls
+      updateSolutionExport with placeholder history (not getSolutionExportVariableNames, which
+      returns documentation templates like '{VAR}'/'conv_{CONV}', not literal column names).
+      @ In, None
+      @ Out, keys, list(str), metadata keys this class always contributes to the SolutionExport
+    """
+    keys = RavenSampled._getFixedSolutionExportMeta(self)
+    keys += ['stepSize', 'conv_persistence']
+    keys += [f'conv_{crit}' for crit in self._convergenceCriteria]
+    keys += list(self._gradientInstance.updateSolutionExport([], []).keys())
+    keys += list(self._stepInstance.updateSolutionExport([{'info': None}]).keys())
+    return keys
+
   def _addToSolutionExport(self, traj, rlz, acceptable):
     """
       Contributes additional entries to the solution export.

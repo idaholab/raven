@@ -410,6 +410,19 @@ class BayesianOptimizer(RavenSampled):
       arrayPoint.append(featurePoint[varName])
     return np.asarray(arrayPoint)
 
+  def _getFixedSolutionExportMeta(self):
+    """
+      Lists the extra SolutionExport metadata keys _addToSolutionExport always contributes:
+      radiusFromBest, radiusFromLast, solutionValue, solutionDeviation, plus whatever the
+      active acquisition function always adds.
+      @ In, None
+      @ Out, keys, list(str), metadata keys this class always contributes to the SolutionExport
+    """
+    keys = RavenSampled._getFixedSolutionExportMeta(self)
+    keys += ['radiusFromBest', 'radiusFromLast', 'solutionValue', 'solutionDeviation']
+    keys += list(self._acquFunction.updateSolutionExport().keys())
+    return keys
+
   def _addToSolutionExport(self, traj, rlz, acceptable):
     """
       Contributes additional entries to the solution export.
