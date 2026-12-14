@@ -525,10 +525,11 @@ class GeneticAlgorithm(RavenSampled):
         descr=r"""Optional. The number of top-fitness individuals from the combined parent+offspring pool that
               are guaranteed a place in the next generation, regardless of what \xmlNode{survivorSelection} would
               otherwise have chosen. Applied as a final correction after \xmlNode{survivorSelection} runs, so it
-              composes with any of \textit{fitnessBased}, \textit{ageBased}, or \textit{rankNcrowdingBased}. This
-              is most useful with \textit{ageBased}, which otherwise gives no guarantee that the best point found
-              so far survives age-based replacement. If omitted, no elitism correction is applied (unchanged prior
-              behavior). \default{0}""")
+              composes with either \textit{fitnessBased} or \textit{ageBased}. This is most useful with
+              \textit{ageBased}, which otherwise gives no guarantee that the best point found so far survives
+              age-based replacement. \textbf{Not supported} for multi-objective GAs (\xmlNode{MultiObjectiveGeneticAlgorithm},
+              and therefore \textit{rankNcrowdingBased}); setting it there raises an input error. If omitted, no
+              elitism correction is applied (unchanged prior behavior). \default{0}""")
     GAparams.addSub(elitism)
 
     # Fitness
@@ -721,6 +722,10 @@ class GeneticAlgorithm(RavenSampled):
       self._elitism = elitismNode.value
       if self._elitism < 0:
         self.raiseAnError(IOError, '<elitism> must be a non-negative integer, got {}.'.format(self._elitism))
+      if self._elitism and self._isMultiObjective:
+        self.raiseAnError(IOError, '<elitism> is not yet supported for multi-objective GAs (it is only applied by '
+                          'singleObjSurvivorSelect, which NSGA-II/MultiObjectiveGeneticAlgorithm does not use); '
+                          'remove <elitism> or set it to 0.')
 
     ####################################################################################
     # fitness node                                                                     #
