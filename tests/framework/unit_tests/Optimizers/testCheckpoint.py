@@ -394,6 +394,56 @@ checkRaises('validate: a checkpoint missing stateSchemaVersion entirely is rejec
             lambda: ga._validateCheckpoint(legacyNoStateSchemaFieldCheckpoint), IOError)
 
 #
+# TEST-1 (review-panel PR #2667): a checkpoint taken before the first successful
+# _collectOptPoint call has multiBestMinObjVals still at its "no prior best" sentinel. Restoring
+# that checkpoint and then running the comparison _collectOptPoint performs
+# (`currentObj <= np.atleast_1d(self.multiBestMinObjVals)[0]`) must not crash with a
+# dict/float TypeError, which it did when multiBestMinObjVals was initialized to {} instead of
+# None.
+#
+ga = makeGA()
+checkTrue('multiBestMinObjVals defaults to the None sentinel, not {}', ga.multiBestMinObjVals is None)
+
+state = ga._getCheckpointState()
+encoded = json.loads(json.dumps(RavenSampledModule._encodeCheckpointState(state)))
+decoded = RavenSampledModule._decodeCheckpointState(encoded)
+
+gaRestoredEarly = makeGA()
+gaRestoredEarly._restoreCheckpointState(decoded)
+checkTrue('restoring a pre-first-collectOptPoint checkpoint keeps the None sentinel',
+          gaRestoredEarly.multiBestMinObjVals is None)
+
+hasPriorBestObj = gaRestoredEarly.multiBestMinObjVals is not None and len(np.atleast_1d(gaRestoredEarly.multiBestMinObjVals)) > 0
+try:
+  tiesIncumbentObj = hasPriorBestObj and 1.0 <= np.atleast_1d(gaRestoredEarly.multiBestMinObjVals)[0]
+  checkTrue('tie-break comparison after early-checkpoint restore does not raise', True)
+except TypeError as err:
+  print('checking bool', 'tie-break comparison after early-checkpoint restore does not raise',
+        '| unexpected exception:', err)
+  results['fail'] += 1
+
+#
+# TEST-2 (review-panel PR #2667): every fixed SolutionExport metadata key (notably
+# 'conv_persistence', a fixed key set in initializeTrajectory but not itself one of
+# self._convergenceCriteria) must be registered on a restored checkpoint's SolutionExport
+# before any row -- restored or live -- is added, so the collector's width doesn't lock in one
+# column short.
+#
+from ravenframework.utils import mathUtils as _mathUtils  # noqa: E402
+from collections import defaultdict as _defaultdict  # noqa: E402
+
+gaMeta = makeGA()
+gaMeta._convergenceCriteria = _defaultdict(_mathUtils.giveZero)
+gaMeta._convergenceCriteria['objective'] = 1e-6
+gaMeta._constraintFunctions = []
+gaMeta._impConstraintFunctions = []
+fixedMetaKeys = gaMeta._getFixedSolutionExportMeta()
+checkTrue("GeneticAlgorithm's fixed SolutionExport metadata always includes 'conv_persistence'",
+          'conv_persistence' in fixedMetaKeys)
+checkTrue("GeneticAlgorithm's fixed SolutionExport metadata includes one 'conv_{criterion}' per convergence criterion",
+          'conv_objective' in fixedMetaKeys)
+
+#
 # end
 #
 print('Results:', results)
