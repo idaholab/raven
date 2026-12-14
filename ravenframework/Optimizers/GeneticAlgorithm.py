@@ -1373,11 +1373,12 @@ class GeneticAlgorithm(RavenSampled):
               survGenes[var] = float(survInputs.sel(Gene=var).item())
             else:
               survGenes[var] = float(survInputs.loc[var].item())
-        # Source output columns from the same individual as the chromosome above; fall back to
-        # row i only for a carried-over parent (no rlz row this generation).
+        # Source output columns from the same individual as the chromosome above. A carried-over
+        # elite (no rlz row this generation) has no individual to source from; `i` would borrow
+        # an unrelated offspring's row from this generation's rlz (rlz rows 0..nOffspring-1 are
+        # offspring, while elites occupy the front of the survivor array), so write NaN instead.
         sourceIdx = offspringRowIdx[i] if offspringRowIdx is not None and i < len(offspringRowIdx) else None
-        if sourceIdx is None:
-          sourceIdx = i
+        isElite = sourceIdx is None
         # Every solution-export var must get a key here even when this generation's raw
         # realization batch (rlz) doesn't carry it -- e.g. a dependent/bookkeeping var that
         # only some generations populate. Omitting the key (as a plain `if var in
@@ -1385,7 +1386,7 @@ class GeneticAlgorithm(RavenSampled):
         # fitness/age/constraint omissions above, just for an arbitrary solution-export var
         # instead of those specific ones.
         rlzDict = dict(
-          (var, np.atleast_1d(rlz[var].data)[sourceIdx] if var in rlz.data_vars else np.nan)
+          (var, np.nan if isElite else (np.atleast_1d(rlz[var].data)[sourceIdx] if var in rlz.data_vars else np.nan))
           for var in set(varList)
         )
         rlzDict.update(survGenes)
