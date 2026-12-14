@@ -204,6 +204,28 @@
       output = 'discrete/unconstrained/MaxwReplacement/parallel_coordinates.gif'
     [../]
   [../]
+  [./MaxwReplacementElitism]
+    type = 'RavenFramework'
+    input = 'discrete/unconstrained/testGAMaxwRepElitism.xml'
+    [./data]
+      type = OrderedCSV
+      output = 'discrete/unconstrained/MaxwRepElitism/opt_export_0.csv'
+      rel_err = 1e-3
+      zero_threshold = 1e-5
+    [../]
+    [./plot]
+      type = Exists
+      output = 'discrete/unconstrained/MaxwRepElitism/opt_path.png'
+    [../]
+    [./plot_population]
+      type = Exists
+      output = 'discrete/unconstrained/MaxwRepElitism/population.png'
+    [../]
+    [./plot_parallel_coordinates]
+      type = Exists
+      output = 'discrete/unconstrained/MaxwRepElitism/parallel_coordinates.gif'
+    [../]
+  [../]
 
   [./MaxwReplacementCustomSampler]
     type = 'RavenFramework'
