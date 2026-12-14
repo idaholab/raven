@@ -28,6 +28,7 @@ sys.path.append(ravenPath)
 from ravenframework.CustomDrivers import DriverUtils
 DriverUtils.doSetup()
 from ravenframework.Optimizers.GeneticAlgorithm import GeneticAlgorithm
+from ravenframework.Optimizers.MultiObjectiveGeneticAlgorithm import MultiObjectiveGeneticAlgorithm
 # imported via importlib (not "import ... as"): the Optimizers package __init__ rebinds the
 # attribute "RavenSampled" to the class, which would shadow the submodule otherwise
 RavenSampledModule = importlib.import_module('ravenframework.Optimizers.RavenSampled')
@@ -145,6 +146,51 @@ checkSame('restored rerunsSinceAccept matches original', ga2._rerunsSinceAccept,
 checkSame('restored stepCounter matches original', ga2._RavenSampled__stepCounter, {0: 4})
 checkSame('restored submission queue matches original', list(ga2._submissionQueue), list(ga._submissionQueue))
 checkTrue('restored dedup cache retains the cached point', dedupKey in ga2._evaluatedSubmissionData)
+
+#
+# Regression test: MultiObjectiveGeneticAlgorithm._populationCache (and multiBestOutputs) were
+# never round-tripped through _getCheckpointState/_restoreCheckpointState. On restart that left
+# _populationCache as the fresh-instance empty dict, so a surviving parent carried over from
+# before the checkpoint had no cached model outputs (e.g. maxPinBU, LHGR_Fq); the very next
+# SolutionExport write for that individual then raised a KeyError on whichever such output was
+# checked first, crashing the restarted run on its first post-restart generation. Cache keys are
+# tuples, which JSON cannot use as dict keys, so the fix stores it as a list of (key, entries)
+# pairs rather than a raw dict.
+#
+def makeMultiGA(name='testMultiOpt'):
+  """
+    Builds a minimal MultiObjectiveGeneticAlgorithm instance with just enough state set to
+    exercise checkpoint logic directly, bypassing the full XML handleInput path.
+    @ In, name, str, optional, name to assign to the optimizer instance
+    @ Out, moga, MultiObjectiveGeneticAlgorithm, minimal instance
+  """
+  moga = MultiObjectiveGeneticAlgorithm()
+  moga.name = name
+  moga.toBeSampled = {'x1': 'dummyDist', 'x2': 'dummyDist'}
+  moga._objectiveVar = ['obj1', 'obj2']
+  moga._minMax = ['min', 'max']
+  moga._solutionExport = None
+  moga._isMultiObjective = True
+  moga._populationSize = 4
+  return moga
+
+moga = makeMultiGA()
+chromosomeKey = (0.5, 0.25)
+moga._populationCache = {chromosomeKey: [{'maxPinBU': 45.3, 'LHGR_Fq': np.array([1.1, 2.2])}]}
+moga.multiBestOutputs = {'maxPinBU': np.array([45.3, 50.1])}
+
+multiState = moga._getCheckpointState()
+multiEncoded = json.loads(json.dumps(RavenSampledModule._encodeCheckpointState(multiState)))
+multiDecoded = RavenSampledModule._decodeCheckpointState(multiEncoded)
+
+moga2 = makeMultiGA()
+moga2._restoreCheckpointState(multiDecoded)
+checkTrue('restored populationCache has the original chromosome key',
+          chromosomeKey in moga2._populationCache)
+checkSame('restored populationCache entry retains maxPinBU',
+          moga2._populationCache[chromosomeKey][0]['maxPinBU'], 45.3)
+checkTrue('restored multiBestOutputs retains maxPinBU array',
+          np.array_equal(moga2.multiBestOutputs['maxPinBU'], np.array([45.3, 50.1])))
 
 #
 # Full round-trip through an actual HDF5 checkpoint file via _writeCheckpoint/_restoreFromCheckpoint
