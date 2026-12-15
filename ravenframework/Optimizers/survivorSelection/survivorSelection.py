@@ -20,7 +20,12 @@
 """
 # External Modules----------------------------------------------------------------------------------
 import numpy as np
+import xarray as xr
 # External Modules End------------------------------------------------------------------------------
+
+# Internal Modules------------------------------------------------------------------------------
+from ..survivorSelectors.survivorSelectors import _constraintRows, _constraintArray
+# Internal Modules End---------------------------------------------------------------------------
 
 def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, minObjVals, constraintVals):
   """
@@ -36,6 +41,10 @@ def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, 
     @ Out, None (updates self.population, self.pop* variables, and self.popOffspringRowIdx)
   """
   if self.counter > 1:
+    # Elitism (if enabled) needs the pre-selection parent pool to find the best individual
+    # across parents+offspring; capture it before survivorSelection overwrites self.population.
+    preSelectPop, preSelectFitVals, preSelectAges, preSelectMinObjVals, preSelectConstraintVals = \
+      self.population, self.popFitVals, self.popAges, self.popMinObjVals, self.popConstraintVals
     # constraint rows travel with their individuals, so popConstraintVals stays aligned with population
     self.population, self.popFitVals, \
     self.popAges, self.popMinObjVals, self.popConstraintVals, \
@@ -51,6 +60,9 @@ def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, 
         popConstraintVals=self.popConstraintVals,
         offspringConstraintVals=constraintVals
     )
+    if self._elitism:
+      applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectMinObjVals, preSelectConstraintVals,
+                    offspring, offspringFitVals, minObjVals, constraintVals)
   else:
     # First generation: offspring becomes the current population, row i of rlz for every survivor
     self.population = offspring
@@ -60,3 +72,89 @@ def singleObjSurvivorSelect(self, info, rlz, traj, offspring, offspringFitVals, 
     self.popAges = [0] * len(offspring)
     self.popConstraintVals = constraintVals
     self.popOffspringRowIdx = list(range(len(offspring)))
+
+
+def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectMinObjVals, preSelectConstraintVals,
+                  offspring, offspringFitVals, offspringMinObjVals, offspringConstraintVals):
+  """
+    Guarantees that the top self._elitism individuals (by fitness) from the combined parent+
+    offspring pool survive into the new generation, regardless of what self._survivorSelectionInstance
+    (fitnessBased, ageBased, or rankNcrowdingBased) already decided. Applied as a correction on top
+    of self.population/self.popFitVals/self.popAges/self.popMinObjVals/self.popConstraintVals, which
+    singleObjSurvivorSelect has already set by the time this runs. This keeps elitism available as an
+    independent, opt-in option for any survivorSelection choice, rather than being specific to one
+    of them (in particular, ageBased alone gives no guarantee that the best point found so far
+    survives age-based replacement).
+    @ In, self, Instance of GeneticAlgorithm
+    @ In, preSelectPop, xr.DataArray, the parent population before this generation's survivorSelection ran
+    @ In, preSelectFitVals, xr.Dataset, fitness of preSelectPop
+    @ In, preSelectAges, list, ages of preSelectPop
+    @ In, preSelectMinObjVals, list, minimization-space objective values of preSelectPop
+    @ In, preSelectConstraintVals, xr.DataArray or None, constraint values of preSelectPop
+    @ In, offspring, xr.DataArray, this generation's offspring individuals
+    @ In, offspringFitVals, xr.Dataset, fitness of offspring
+    @ In, offspringMinObjVals, list, minimization-space objective values of offspring
+    @ In, offspringConstraintVals, xr.DataArray or None, constraint values of offspring
+    @ Out, None (updates self.population and self.pop* variables in place)
+  """
+  objVar = self._objectiveVar[0]
+  variables = list(self.toBeSampled)
+  popSize = preSelectPop.sizes['chromosome']
+  nOffspring = offspring.sizes['chromosome']
+
+  combinedPop = np.concatenate([preSelectPop.data, offspring.data])
+  combinedFit = np.concatenate([np.asarray(preSelectFitVals[objVar].data, dtype=float).reshape(-1),
+                                 np.asarray(offspringFitVals[objVar].data, dtype=float).reshape(-1)])
+  combinedAge = list(preSelectAges) + [0] * nOffspring
+  combinedObj = np.concatenate([np.asarray(preSelectMinObjVals, dtype=float).reshape(-1),
+                                 np.asarray(offspringMinObjVals, dtype=float).reshape(-1)])
+  preCons = _constraintRows(preSelectConstraintVals, popSize)
+  offCons = _constraintRows(offspringConstraintVals, nOffspring)
+  combinedCons = np.concatenate([preCons, offCons]) if preCons is not None and offCons is not None else None
+
+  newPopSize = self.population.sizes['chromosome']
+  eliteCount = min(self._elitism, combinedPop.shape[0], newPopSize)
+  eliteOrder = np.argsort(-combinedFit, kind='stable')[:eliteCount]  # fittest first
+
+  newPop = self.population.data.copy()
+  newFitVals = np.asarray(self.popFitVals[objVar].data, dtype=float).reshape(-1).copy()
+  newAge = list(self.popAges)
+  newMinObjVals = np.asarray(self.popMinObjVals, dtype=float).reshape(-1).copy()
+  newCons = _constraintRows(self.popConstraintVals, newPopSize)
+  newCons = newCons.copy() if newCons is not None else None
+
+  claimedSlots = set()
+  for eliteIdx in eliteOrder:
+    eliteGenes = combinedPop[eliteIdx]
+    # Already present in the post-selection population? Claim the first unclaimed matching slot
+    # so a later, lower-fitness elite cannot steal the same slot out from under an earlier one.
+    # Genes-only matching can't distinguish two distinct individuals with identical chromosomes
+    # (duplicate genes in a small/discrete search space); also requiring the fitness to match
+    # narrows, but does not eliminate, that false-positive window.
+    geneMatches = np.all(np.isclose(newPop, eliteGenes[np.newaxis, :], rtol=1e-9, atol=1e-12), axis=1)
+    fitMatches = np.isclose(newFitVals, combinedFit[eliteIdx], rtol=1e-9, atol=1e-12)
+    matches = np.where(geneMatches & fitMatches)[0]
+    matched = next((idx for idx in matches if idx not in claimedSlots), None)
+    if matched is not None:
+      claimedSlots.add(matched)
+      continue
+    # Not present: overwrite the weakest unclaimed slot in the new population with this elite.
+    candidateSlots = [idx for idx in range(newPopSize) if idx not in claimedSlots]
+    worstSlot = candidateSlots[int(np.argmin(newFitVals[candidateSlots]))]
+    newPop[worstSlot] = eliteGenes
+    newFitVals[worstSlot] = combinedFit[eliteIdx]
+    newAge[worstSlot] = combinedAge[eliteIdx]
+    newMinObjVals[worstSlot] = combinedObj[eliteIdx]
+    if newCons is not None and combinedCons is not None:
+      newCons[worstSlot] = combinedCons[eliteIdx]
+    claimedSlots.add(worstSlot)
+
+  self.population = xr.DataArray(newPop, dims=['chromosome', 'Gene'],
+                                  coords={'chromosome': np.arange(newPopSize), 'Gene': variables})
+  newFitValsDS = xr.Dataset()
+  newFitValsDS[objVar] = xr.DataArray(newFitVals, dims=['chromosome'], coords={'chromosome': np.arange(newPopSize)})
+  self.popFitVals = newFitValsDS
+  self.popAges = newAge
+  self.popMinObjVals = list(newMinObjVals)
+  if newCons is not None:
+    self.popConstraintVals = _constraintArray(newCons, self.popConstraintVals)

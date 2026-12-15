@@ -337,6 +337,7 @@ class GeneticAlgorithm(RavenSampled):
     self._mutationInstance = None                                # instance of the mutation process chosen
     self._survivorSelectionType = None                           # type of the survivor selection process chosen
     self._survivorSelectionInstance = None                       # instance of the survivor selection process chosen
+    self._elitism = 0                                            # number of top-fitness individuals guaranteed to survive, applied after survivorSelection
     self._fitnessType = None                                     # type of the fitness calculation chosen
     self._objCoeff = None                                        # weight coefficients of objectives for fitness calculation
     self._objectiveVar = None                                    # objective variable names
@@ -516,6 +517,22 @@ class GeneticAlgorithm(RavenSampled):
                     crowding distance. It is required by, and only valid for, \xmlNode{MultiObjectiveGeneticAlgorithm}.
                   \end{itemize}""")
     GAparams.addSub(survivorSelection)
+
+    # Elitism (optional, independent of which survivorSelection is chosen)
+    elitism = InputData.parameterInputFactory('elitism', contentType=InputTypes.IntegerType,
+        strictMode=True,
+        printPriority=108,
+        descr=r"""Optional. The number of top-fitness individuals from the combined parent+offspring pool that
+              are guaranteed a place in the next generation, regardless of what \xmlNode{survivorSelection} would
+              otherwise have chosen. Applied as a final correction after \xmlNode{survivorSelection} runs, so it
+              composes with either \textit{fitnessBased} or \textit{ageBased}. This is most useful with
+              \textit{ageBased}, which otherwise gives no guarantee that the best point found so far survives
+              age-based replacement. \textbf{Not supported} for multi-objective GAs (\xmlNode{MultiObjectiveGeneticAlgorithm},
+              and therefore \textit{rankNcrowdingBased}); setting it there raises an input error. Setting it large
+              relative to \xmlNode{populationSize} causes severe premature convergence, since the same top
+              individuals are re-inserted every generation; a warning is raised at that point. If omitted, no
+              elitism correction is applied (unchanged prior behavior). \default{0}""")
+    GAparams.addSub(elitism)
 
     # Fitness
     fitness = InputData.parameterInputFactory('fitness', strictMode=True,
@@ -702,6 +719,19 @@ class GeneticAlgorithm(RavenSampled):
     if self._survivorSelectionType == 'rankNcrowdingBased' and not self._canBeMultiObjective():
       self.raiseAnError(IOError, '"rankNcrowdingBased" in <survivorSelection> is the multi-objective survivor selection; '
                         'use <MultiObjectiveGeneticAlgorithm type="NSGA-II"> for it, or "fitnessBased"/"ageBased" here.')
+    elitismNode = gaParamsNode.findFirst('elitism')
+    if elitismNode is not None:
+      self._elitism = elitismNode.value
+      if self._elitism < 0:
+        self.raiseAnError(IOError, '<elitism> must be a non-negative integer, got {}.'.format(self._elitism))
+      if self._elitism and self._isMultiObjective:
+        self.raiseAnError(IOError, '<elitism> is not yet supported for multi-objective GAs (it is only applied by '
+                          'singleObjSurvivorSelect, which NSGA-II/MultiObjectiveGeneticAlgorithm does not use); '
+                          'remove <elitism> or set it to 0.')
+      if self._elitism >= 0.5 * self._populationSize:
+        self.raiseAWarning(f'<elitism>{self._elitism}</elitism> is large relative to <populationSize>'
+                            f'{self._populationSize}</populationSize>; this can cause severe premature '
+                            'convergence by repeatedly re-inserting the same top individuals.')
 
     ####################################################################################
     # fitness node                                                                     #
