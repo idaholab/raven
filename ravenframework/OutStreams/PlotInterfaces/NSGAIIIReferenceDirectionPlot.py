@@ -19,7 +19,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, minimizationSpace, normalizeObjectives, uniqueGenerationRows
+from .NSGAIIIPlotUtils import (addOperatorTypeNodes, associatePoints, defaultOperatorTypes, firstFrontRows,
+                               generateReferenceDirections, minimizationSpace, readOperatorTypes,
+                               replayNormalization, uniqueGenerationRows)
 from ...utils import InputData, InputTypes
 
 
@@ -53,6 +55,7 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
         Defaults to the number of individuals in the plotted generation."""))
     spec.addSub(InputData.parameterInputFactory('topDirections', contentType=InputTypes.IntegerType,
         descr=r"""Number of niches to highlight in the occupancy bar chart (default 15)."""))
+    addOperatorTypeNodes(spec, 'NSGAIIIReferenceDirectionPlot')
     return spec
 
   def __init__(self):
@@ -72,6 +75,7 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     self.generation = None
     self.population = None
     self.topDirections = 15
+    self.operatorTypes = defaultOperatorTypes()   # the run's <referenceDirections>/<objectiveNormalization>/<association> types
 
   def handleInput(self, spec):
     """
@@ -110,6 +114,7 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     topDirections = spec.findFirst('topDirections')
     if topDirections is not None and topDirections.value:
       self.topDirections = max(1, int(topDirections.value))
+    self.operatorTypes = readOperatorTypes(spec)
 
   def initialize(self, stepEntities):
     """
@@ -138,26 +143,32 @@ class NSGAIIIReferenceDirectionPlot(PlotInterface):
     if self.index not in df.columns:
       self.raiseAnError(IOError, f'Index column "{self.index}" not found for {self.name}.')
     generation = self._selectGeneration(df)
-    subset = df[df[self.index] == generation]
-    if subset.empty:
+    if df[df[self.index] == generation].empty:
       self.raiseAWarning(f'No samples for generation {generation}; skipping {self.name}.')
       return
-    if self.rank is not None and 'rank' in subset.columns:
-      subset = subset[subset['rank'] == self.rank]
-      if subset.empty:
-        self.raiseAWarning(f'No samples with rank {self.rank} in generation {generation}; falling back to full generation.')
-        subset = df[df[self.index] == generation]
-
-    subset = uniqueGenerationRows(subset, self._identityColumns(df))
-    values = minimizationSpace(subset[self.objectives].to_numpy(dtype=float), self.objectives, self.maximize)
-    normalized = normalizeObjectives(values)
+    identity = self._identityColumns(df)
+    types = self.operatorTypes
+    # normalize every generation up to the plotted one in run order, so the hyperplane memory carries
+    # forward as in the optimizer; each generation counts each individual once (the last is exported twice)
+    history = [uniqueGenerationRows(df[df[self.index] == g], identity)
+               for g in sorted(df[self.index].unique()) if g <= generation]
+    history = [h for h in history if not h.empty]
+    normalizedHistory = replayNormalization([(minimizationSpace(h[self.objectives].to_numpy(dtype=float),
+                                                                self.objectives, self.maximize), firstFrontRows(h))
+                                             for h in history], types['objectiveNormalization'])
+    subset, normalized = history[-1], normalizedHistory[-1]
     # the optimizer builds its reference directions from <populationSize>; use the same number (the
     # plot's <populationSize>, else the count of individuals in the generation) so both sets match
-    population = self.population or int(uniqueGenerationRows(df[df[self.index] == generation], self._identityColumns(df)).shape[0])
-    population = max(population, 1)
-    referenceDirs = generateReferenceDirections(len(self.objectives), population)
+    population = max(self.population or int(subset.shape[0]), 1)
+    if self.rank is not None and 'rank' in subset.columns:
+      keep = subset['rank'].to_numpy() == self.rank
+      if keep.any():
+        subset, normalized = subset[keep], normalized[keep]
+      else:
+        self.raiseAWarning(f'No samples with rank {self.rank} in generation {generation}; falling back to full generation.')
+    referenceDirs = generateReferenceDirections(len(self.objectives), population, types['referenceDirections'])
     simplexDirs = referenceDirs
-    assoc, _ = associatePoints(normalized, referenceDirs)
+    assoc, _ = associatePoints(normalized, referenceDirs, types['association'])
     counts = np.bincount(assoc, minlength=referenceDirs.shape[0])
     coverage = int(np.count_nonzero(counts))
 

@@ -649,6 +649,18 @@ class GeneticAlgorithm(RavenSampled):
 
     return ok
 
+  def _warnIgnoredCrossoverOptions(self):
+    """
+      Warn when <crossover> sets options its type ignores: <eta> and <probVar> shape the simulated
+      binary crossover (sbxCrossover) only.
+      @ In, None
+      @ Out, None
+    """
+    if self._crossoverOptions and self._crossoverType != 'sbxCrossover':
+      ignored = ', '.join(f'<{key}>' for key in self._crossoverOptions)
+      self.raiseAWarning(f'<crossover type="{self._crossoverType}"> ignores {ignored}; '
+                         f'they apply to sbxCrossover only.')
+
   def handleInput(self, paramInput):
     """
       Read input specs
@@ -713,6 +725,7 @@ class GeneticAlgorithm(RavenSampled):
       if not 0.0 < probVar <= 1.0:
         self.raiseAnError(IOError, f'<crossover><probVar> must be in (0, 1]; got {probVar}.')
       self._crossoverOptions['probVar'] = probVar
+    self._warnIgnoredCrossoverOptions()
     self._crossoverInstance = crossoversReturnInstance(self,name = self._crossoverType)
 
     ####################################################################################

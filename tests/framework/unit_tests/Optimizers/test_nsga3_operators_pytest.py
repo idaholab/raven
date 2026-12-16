@@ -415,6 +415,7 @@ def test_reference_direction_plot_matches_the_optimizer(monkeypatch, tmp_path):
   import matplotlib.pyplot as plt
   import pandas as pd
   from ravenframework.OutStreams.PlotInterfaces import NSGAIIIReferenceDirectionPlot as plotModule
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIPlotUtils as plotUtils
   rng = np.random.default_rng(0)
   points = rng.random((50, 3))
   points /= np.linalg.norm(points, axis=1, keepdims=True)     # on the DTLZ2 front
@@ -445,6 +446,7 @@ def test_reference_direction_plot_matches_the_optimizer(monkeypatch, tmp_path):
   plot = plotModule.NSGAIIIReferenceDirectionPlot.__new__(plotModule.NSGAIIIReferenceDirectionPlot)
   plot.source, plot.index, plot.objectives, plot.maximize = Source(), 'batchId', ['f1', 'f2', 'f3'], []
   plot.generation, plot.rank, plot.population, plot.topDirections = None, None, 50, 15
+  plot.operatorTypes = plotUtils.defaultOperatorTypes()
   plot.name = 'reference_directions'
   plot.raiseAWarning = lambda msg: None
   plot._createFilename = lambda defaultName: str(tmp_path / defaultName)
@@ -458,7 +460,8 @@ def test_reference_direction_plot_matches_the_optimizer(monkeypatch, tmp_path):
   assert len(colors) == 50                                      # each individual once, not 100
   # the counts are the optimizer's: association of the 50 normalized points with its 45 directions
   refs = dasDennis(CALLER, 3, 50)
-  assoc, _ = perpendicular(CALLER, hyperplane(CALLER, points), refs)
+  # one generation: the optimizer's hyperplane memory starts empty, its first front is every row
+  assoc, _ = perpendicular(CALLER, hyperplane(CALLER, points, state={}, firstFront=np.arange(50)), refs)
   expected = np.bincount(assoc, minlength=len(refs))[assoc]
   assert np.array_equal(colors.astype(int), expected)
   assert np.any(colors % 2 == 1)                                # doubling made every count even
@@ -562,3 +565,194 @@ def test_unknown_type_raises_for_each_family():
     except IOError:
       continue
     raise AssertionError('expected IOError for an unknown operator name')
+
+
+# ---- NSGA-III diagnostic plots: operator types, normalization memory, heatmap layout -----------------
+class _ExportSource:
+  """A SolutionExport stand-in around a DataFrame."""
+  name = 'opt_export'
+  def __init__(self, data):
+    """
+      @ In, data, pd.DataFrame, export rows
+      @ Out, None
+    """
+    self.data = data
+  def asDataset(self):
+    """
+      @ In, None
+      @ Out, frame, object, has to_dataframe() returning the rows
+    """
+    data = self.data
+    class Frame:
+      """to_dataframe() wrapper."""
+      def to_dataframe(_self):
+        """
+          @ In, None
+          @ Out, data, pd.DataFrame, export rows
+        """
+        return data
+    return Frame()
+
+
+def _dtlz2Export(generations, perGeneration=30, seed=3):
+  """
+    A synthetic NSGA-III export: points on the DTLZ2 front that drift between generations.
+    @ In, generations, int, number of generations
+    @ In, perGeneration, int, optional, individuals per generation
+    @ In, seed, int, optional, random seed
+    @ Out, data, pd.DataFrame, export rows (f1, f2, f3, batchId, rank)
+  """
+  import pandas as pd
+  rng = np.random.default_rng(seed)
+  frames = []
+  for g in range(generations):
+    points = rng.random((perGeneration, 3)) * (1.0 + 0.3 * g)
+    points /= np.linalg.norm(points, axis=1, keepdims=True)
+    points *= 1.0 + 0.5 / (g + 1)                                  # converging toward the front
+    frames.append(pd.DataFrame({'f1': points[:, 0], 'f2': points[:, 1], 'f3': points[:, 2],
+                                'batchId': float(g + 1), 'rank': 1.0}))
+  return pd.concat(frames, ignore_index=True)
+
+
+def _findSpec(spec, name):
+  """
+    @ In, spec, InputData.ParameterInput class, a spec to search
+    @ In, name, str, node name
+    @ Out, sub, InputData.ParameterInput class or None, the first node with that name (depth first)
+  """
+  if spec.getName() == name:
+    return spec
+  for sub in spec.subs:
+    found = _findSpec(sub, name)
+    if found is not None:
+      return found
+  return None
+
+
+def test_plot_operator_types_mirror_the_optimizer():
+  """
+    The plots' <referenceDirections>, <objectiveNormalization> and <association> types are the
+    optimizer's: same choices, same defaults.
+  """
+  from ravenframework.Optimizers import NSGAIII as nsga3Module
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIPlotUtils as plotUtils
+  optimizerSpec = nsga3Module.NSGAIII.getInputSpecification()
+  for node, (default, choices) in plotUtils.OPERATOR_TYPES.items():
+    sub = _findSpec(optimizerSpec, node)
+    assert sub is not None, node
+    assert list(sub.parameters['type']['type'].enumList) == choices, node
+  opt = nsga3Module.NSGAIII.__new__(nsga3Module.NSGAIII)
+  nsga3Module.NSGAIII.__init__(opt)
+  assert (opt._referenceDirectionType, opt._normalizationType, opt._associationType) == \
+         tuple(default for default, _ in plotUtils.OPERATOR_TYPES.values())
+
+
+def test_replay_normalization_carries_the_optimizer_memory():
+  """
+    replayNormalization feeds one run memory through the generations in order, as NSGA-III does, so
+    generation k is normalized with the ideal and extreme points of generations 1..k.
+  """
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIPlotUtils as plotUtils
+  wide = np.array([[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]])
+  narrow = np.array([[0.4, 0.6], [0.5, 0.5], [0.6, 0.4]])
+  replayed = plotUtils.replayNormalization([(wide, None), (narrow, None)])
+  state = {}
+  hyperplane(CALLER, wide, state=state, firstFront=np.arange(3))
+  assert np.allclose(replayed[1], hyperplane(CALLER, narrow, state=state, firstFront=np.arange(3)))
+  assert not np.allclose(replayed[1], hyperplane(CALLER, narrow))   # the one-generation form differs
+
+
+def test_plots_use_the_configured_normalization(monkeypatch, tmp_path):
+  """
+    With <objectiveNormalization type="simplexSum">, both plots niche with simplexSum (review: the
+    plots used the defaults whatever the run was configured with).
+  """
+  import matplotlib
+  matplotlib.use('Agg')
+  import matplotlib.pyplot as plt
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIPlotUtils as plotUtils
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIReferenceDirectionPlot as refModule
+  data = _dtlz2Export(1, perGeneration=40)
+  points = data[['f1', 'f2', 'f3']].to_numpy()
+  figures = []
+  monkeypatch.setattr(plt, 'close', lambda fig=None: figures.append(fig))
+  colorsByType = {}
+  for kind in ('hyperplane', 'simplexSum'):
+    plot = refModule.NSGAIIIReferenceDirectionPlot.__new__(refModule.NSGAIIIReferenceDirectionPlot)
+    plot.source, plot.index, plot.objectives, plot.maximize = _ExportSource(data), 'batchId', ['f1', 'f2', 'f3'], []
+    plot.generation, plot.rank, plot.population, plot.topDirections = None, None, 40, 15
+    plot.operatorTypes = dict(plotUtils.defaultOperatorTypes(), objectiveNormalization=kind)
+    plot.name, plot.raiseAWarning = f'reference_{kind}', (lambda msg: None)
+    plot._createFilename = lambda defaultName: str(tmp_path / defaultName)
+    plot.run()
+    colorsByType[kind] = np.asarray(figures[-1].axes[0].collections[0].get_array()).astype(int)
+  refs = dasDennis(CALLER, 3, 40)
+  assoc, _ = perpendicular(CALLER, simplexSum(CALLER, points), refs)
+  assert np.array_equal(colorsByType['simplexSum'], np.bincount(assoc, minlength=len(refs))[assoc])
+  assert not np.array_equal(colorsByType['simplexSum'], colorsByType['hyperplane'])
+
+
+def test_heatmap_coverage_panel_shares_the_generation_axis(monkeypatch, tmp_path):
+  """
+    Review: the active-directions trace was drawn on a twinx() of the heatmap, whose x axis is the
+    reference-direction index, so 15 generations covered only 15 of 45 columns. It now sits in its
+    own panel that shares the heatmap's generation (y) axis: one point per plotted row.
+  """
+  import matplotlib
+  matplotlib.use('Agg')
+  import matplotlib.pyplot as plt
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIIPlotUtils as plotUtils
+  from ravenframework.OutStreams.PlotInterfaces import NSGAIIINichingHeatmapPlot as heatModule
+  nGen, population = 15, 50
+  data = _dtlz2Export(nGen, perGeneration=population)
+  figures = []
+  monkeypatch.setattr(plt, 'close', lambda fig=None: figures.append(fig))
+  plot = heatModule.NSGAIIINichingHeatmapPlot.__new__(heatModule.NSGAIIINichingHeatmapPlot)
+  plot.source, plot.index, plot.objectives, plot.maximize = _ExportSource(data), 'batchId', ['f1', 'f2', 'f3'], []
+  plot.rank, plot.population, plot.maxGenerations, plot.normalizeRows = None, population, None, False
+  plot.operatorTypes = plotUtils.defaultOperatorTypes()
+  plot.name, plot.raiseAWarning = 'niching_heatmap', (lambda msg: None)
+  plot._createFilename = lambda defaultName: str(tmp_path / defaultName)
+  plot.run()
+  fig = figures[-1]
+  heat, coverage = fig.axes[0], fig.axes[1]
+  nRef = len(dasDennis(CALLER, 3, population))
+  assert heat.images[0].get_array().shape == (nGen, nRef)
+  assert coverage.get_shared_y_axes().joined(heat, coverage)
+  x, y = coverage.lines[0].get_data()
+  assert np.array_equal(y, np.arange(nGen))                      # one point per heatmap row
+  assert np.all((0 < x) & (x <= nRef)) and coverage.get_xlim() == (0, nRef)
+  # each row counts the generation's individuals, niched with the replayed memory
+  counts = heat.images[0].get_array()
+  assert np.all(counts.sum(axis=1) == population)
+  rows = [data[data['batchId'] == g + 1][['f1', 'f2', 'f3']].to_numpy() for g in range(nGen)]
+  replayed = plotUtils.replayNormalization([(r, np.arange(len(r))) for r in rows])
+  refs = dasDennis(CALLER, 3, population)
+  last, _ = perpendicular(CALLER, replayed[-1], refs)
+  assert np.array_equal(counts[-1], np.bincount(last, minlength=nRef))
+
+
+def test_crossover_options_warn_when_the_type_ignores_them():
+  """
+    Review: <eta>/<probVar> only shape sbxCrossover; with another crossover type they are ignored,
+    which now raises a warning instead of passing silently.
+  """
+  from ravenframework.Optimizers.GeneticAlgorithm import GeneticAlgorithm
+  def warningsFor(crossoverType, options):
+    """
+      @ In, crossoverType, str, the <crossover type>
+      @ In, options, dict, the crossover options read from the input
+      @ Out, seen, list, warnings raised
+    """
+    ga = GeneticAlgorithm.__new__(GeneticAlgorithm)
+    ga._crossoverType, ga._crossoverOptions = crossoverType, options
+    seen = []
+    ga.raiseAWarning = seen.append
+    ga._warnIgnoredCrossoverOptions()
+    return seen
+  assert warningsFor('sbxCrossover', {'eta': 30.0, 'probVar': 0.5}) == []
+  assert warningsFor('onePointCrossover', {}) == []
+  [message] = warningsFor('onePointCrossover', {'eta': 30.0})
+  assert 'onePointCrossover' in message and '<eta>' in message and 'sbxCrossover' in message
+  [message] = warningsFor('uniformCrossover', {'eta': 30.0, 'probVar': 0.5})
+  assert '<eta>, <probVar>' in message

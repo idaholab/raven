@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<Simulation verbosity="debug" profile="jobs">
+<Simulation verbosity="quiet">
   <TestInfo>
     <name>raven/tests/framework/Optimizers/GeneticAlgorithms.NSGA-III_DTLZ2</name>
     <author>Mohammad Abdo (@Jimmy-INL)</author>

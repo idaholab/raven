@@ -45,7 +45,7 @@ import xarray as xr
 # External Modules End------------------------------------------------------------------------------
 
 # Internal Modules----------------------------------------------------------------------------------
-from ..utils import frontUtils, InputData, InputTypes
+from ..utils import InputData, InputTypes
 from .MultiObjectiveGeneticAlgorithm import MultiObjectiveGeneticAlgorithm
 from .referenceDirectionHandlers.referenceDirectionHandlers import returnInstance as referenceDirectionReturnInstance
 from .normalizationHandlers.normalizationHandlers import returnInstance as normalizationReturnInstance

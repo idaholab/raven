@@ -17,7 +17,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .PlotInterface import PlotInterface
-from .NSGAIIIPlotUtils import associatePoints, generateReferenceDirections, minimizationSpace, normalizeObjectives, uniqueGenerationRows
+from .NSGAIIIPlotUtils import (addOperatorTypeNodes, associatePoints, defaultOperatorTypes, firstFrontRows,
+                               generateReferenceDirections, minimizationSpace, readOperatorTypes,
+                               replayNormalization, uniqueGenerationRows)
 from ...utils import InputData, InputTypes
 
 
@@ -50,6 +52,7 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
         descr=r"""Optional limit on the number of generations to plot (most recent are kept)."""))
     spec.addSub(InputData.parameterInputFactory('normalizeRows', contentType=InputTypes.StringType,
         descr=r"""Set to 'true' to convert counts into per-generation fractions."""))
+    addOperatorTypeNodes(spec, 'NSGAIIINichingHeatmapPlot')
     return spec
 
   def __init__(self):
@@ -69,6 +72,7 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     self.population = None
     self.maxGenerations = None
     self.normalizeRows = False
+    self.operatorTypes = defaultOperatorTypes()   # the run's <referenceDirections>/<objectiveNormalization>/<association> types
 
   def handleInput(self, spec):
     """
@@ -107,6 +111,7 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     normalizeRows = spec.findFirst('normalizeRows')
     if normalizeRows is not None and isinstance(normalizeRows.value, str):
       self.normalizeRows = normalizeRows.value.strip().lower() in {'true', '1', 'yes'}
+    self.operatorTypes = readOperatorTypes(spec)
 
   def initialize(self, stepEntities):
     """
@@ -138,31 +143,37 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     if self.index not in df.columns:
       self.raiseAnError(IOError, f'Index column "{self.index}" not present for {self.name}.')
     generations = sorted(df[self.index].unique())
-    if self.maxGenerations is not None and len(generations) > self.maxGenerations:
-      generations = generations[-self.maxGenerations:]
+    plotted = set(generations[-self.maxGenerations:] if self.maxGenerations is not None else generations)
 
     population = self.population or int(uniqueGenerationRows(df[df[self.index] == generations[-1]],
                                                               list(self.objectives)).shape[0])
     population = max(population, 1)
-    referenceDirs = generateReferenceDirections(len(self.objectives), population)
+    types = self.operatorTypes
+    referenceDirs = generateReferenceDirections(len(self.objectives), population, types['referenceDirections'])
+
+    # normalize every generation in run order so the hyperplane memory carries forward as in the
+    # optimizer, even for generations left out of the plot by <maxGenerations>
+    subsets = []
+    for generation in generations:
+      # the last generation is exported twice ("accepted" and "final"): count each individual once
+      subset = uniqueGenerationRows(df[df[self.index] == generation], list(self.objectives))
+      if not subset.empty:
+        subsets.append((generation, subset))
+    normalized = replayNormalization([(minimizationSpace(subset[self.objectives].to_numpy(dtype=float),
+                                                         self.objectives, self.maximize), firstFrontRows(subset))
+                                      for _, subset in subsets], types['objectiveNormalization'])
 
     occupancy = []
     labels = []
-    for generation in generations:
-      subset = df[df[self.index] == generation]
-      if subset.empty:
+    for (generation, subset), points in zip(subsets, normalized):
+      if generation not in plotted:
         continue
+      assoc, _ = associatePoints(points, referenceDirs, types['association'])
       if self.rank is not None and 'rank' in subset.columns:
-        subset = subset[subset['rank'] == self.rank]
-        if subset.empty:
+        assoc = assoc[subset['rank'].to_numpy() == self.rank]
+        if assoc.size == 0:
           continue
-      # the last generation is exported twice ("accepted" and "final"): count each individual once
-      subset = uniqueGenerationRows(subset, list(self.objectives))
-      normalized = normalizeObjectives(minimizationSpace(subset[self.objectives].to_numpy(dtype=float),
-                                                         self.objectives, self.maximize))
-      assoc, _ = associatePoints(normalized, referenceDirs)
-      counts = np.bincount(assoc, minlength=referenceDirs.shape[0])
-      occupancy.append(counts)
+      occupancy.append(np.bincount(assoc, minlength=referenceDirs.shape[0]))
       labels.append(generation)
 
     if not occupancy:
@@ -179,7 +190,10 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
       matrixToPlot = matrix
       cbarLabel = '# samples'
 
-    fig, ax = plt.subplots(figsize=(11, 5))
+    # heatmap (generations x directions) and, beside it on the same generation axis, the number of
+    # active directions per generation; a twinx() trace would share the direction axis instead
+    fig, (ax, axCoverage) = plt.subplots(1, 2, sharey=True, figsize=(12, 5),
+                                         gridspec_kw={'width_ratios': [5, 1], 'wspace': 0.05})
     im = ax.imshow(matrixToPlot, aspect='auto', cmap='viridis', origin='lower')
     ax.set_ylabel(self.index)
     ax.set_xlabel('Reference direction index')
@@ -188,19 +202,16 @@ class NSGAIIINichingHeatmapPlot(PlotInterface):
     if matrix.shape[1] <= 15:
       ax.set_xticks(np.arange(matrix.shape[1]))
     else:
-      ax.set_xticks(np.linspace(0, matrix.shape[1] - 1, 6))
-    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    cbar.set_label(cbarLabel)
+      ax.set_xticks(np.unique(np.linspace(0, matrix.shape[1] - 1, 6).round().astype(int)))
 
     coverage = np.count_nonzero(matrix > 0, axis=1)
-    ax2 = ax.twinx()
-    ax2.plot(np.arange(len(labels)), coverage, color='white', linewidth=1.2, marker='o', markersize=4)
-    ax2.set_ylabel('Active directions', color='white')
-    ax2.set_ylim(0, referenceDirs.shape[0])
-    ax2.tick_params(axis='y', colors='white')
-    ax2.grid(False)
+    axCoverage.plot(coverage, np.arange(len(labels)), color='tab:red', linewidth=1.2, marker='o', markersize=4)
+    axCoverage.set_xlim(0, referenceDirs.shape[0])
+    axCoverage.set_xlabel(f'Active directions\n(of {referenceDirs.shape[0]})')
+    axCoverage.grid(True, alpha=0.3)
+    cbar = fig.colorbar(im, ax=[ax, axCoverage], fraction=0.046, pad=0.02)
+    cbar.set_label(cbarLabel)
 
-    fig.tight_layout()
     filename = self._createFilename(defaultName=f'{self.name}.png')
-    fig.savefig(filename, dpi=150)
+    fig.savefig(filename, dpi=150, bbox_inches='tight')
     plt.close(fig)
