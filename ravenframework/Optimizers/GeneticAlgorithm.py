@@ -774,7 +774,8 @@ class GeneticAlgorithm(RavenSampled):
           self._convergenceCriteria[sub.name] = sub.value
     if not self._convergenceCriteria:
       self.raiseAWarning('No convergence criteria given; using defaults.')
-      self._convergenceCriteria['objective'] = 1e-6
+      # one target per objective, as <convergence><objective> gives (a list): _checkConvObjective indexes it
+      self._convergenceCriteria['objective'] = [1e-6] * len(self._objectiveVar)
     if self._requiredPersistence is None:
       self.raiseADebug('No persistence given; setting to 1.')
       self._requiredPersistence = 1
