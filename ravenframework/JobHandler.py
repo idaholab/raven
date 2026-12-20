@@ -799,11 +799,13 @@ class JobHandler(BaseType):
       if groupId not in self.__batching:
         # NOTE: The size of the group is only set once the first job beloning to a group is added
         #       ***** THE size of a group is IMMUTABLE *****
-        self.__batching[groupId] = {"counter": 0, "ids": [], "size": groupInfo['size'], 'finished': []}
+        self.__batching[groupId] = {"counter": 0, "ids": [], "jobs": [], "size": groupInfo['size'], 'finished': []}
       self.__batching[groupId]["counter"] += 1
       if self.__batching[groupId]["counter"] > self.__batching[groupId]["size"]:
         self.raiseAnError(RuntimeError, f"group id {groupId} is full. Size reached:")
       self.__batching[groupId]["ids"].append(identifier)
+      # submission order of the group, used to return its finished runs in that order
+      self.__batching[groupId]["jobs"].append(internalJob)
     # add the runner in the Queue
     self.reAddJob(internalJob)
 
@@ -1096,10 +1098,10 @@ class JobHandler(BaseType):
         if removeFinished:
           if len(self.__batching[groupId]['finished']) ==  self.__batching[groupId]['size']:
             doneBatch = self.__batching.pop(groupId)
-            finished.append(doneBatch['finished'])
+            finished.append(self.__inSubmissionOrder(doneBatch))
         else:
           doneBatch = self.__batching[groupId]
-          finished.append(doneBatch['finished'])
+          finished.append(self.__inSubmissionOrder(doneBatch))
 
         # Since these indices are sorted, reverse them to ensure that when we
         # delete something it will not shift anything to the left (lower index)
@@ -1115,6 +1117,19 @@ class JobHandler(BaseType):
 
       # end with self.__queueLock
     return finished
+
+  def __inSubmissionOrder(self, batch):
+    """
+      Orders the finished runs of a group (batch) as they were added to it.
+      The runs of a batch finish in any order when they run in parallel, and the step collects
+      their outputs in the order returned here; consumers of the batch (e.g. the optimizers,
+      which read the batch back from their TargetEvaluation) need the same order whatever the
+      completion order, so that a batched run reproduces the serial run of the same input.
+      @ In, batch, dict, the group entry of self.__batching
+      @ Out, ordered, list, the finished runs of the batch in submission order
+    """
+    position = {id(job): i for i, job in enumerate(batch['jobs'])}
+    return sorted(batch['finished'], key=lambda job: position[id(job)])
 
   def getFinishedNoPop(self):
     """
