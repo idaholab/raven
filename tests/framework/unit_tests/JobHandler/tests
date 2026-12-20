@@ -3,4 +3,8 @@
   type = 'RavenPython'
   input = 'testJobHandlerEvents.py'
  [../]
+ [./jobHandlerBatchOrder]
+  type = 'RavenPython'
+  input = 'testJobHandlerBatchOrder.py'
+ [../]
 []
