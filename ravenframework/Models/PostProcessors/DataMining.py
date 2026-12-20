@@ -567,6 +567,26 @@ class DataMining(PostProcessorInterface):
     # this functionality relocated to serve more entities
     return mathUtils.orderClusterLabels(originalLabels)
 
+  def __centerLabels(self, rawLabels, labels, indices):
+    """
+      The labels of the cluster centers (or mixture components) in the numbering the samples were given
+      by __regulateLabels, so a center and the samples of its cluster share a label. A center no sample
+      was assigned to gets the next unused label.
+      @ In, rawLabels, list(int), the labels the algorithm gave the samples
+      @ In, labels, np.array(int), the same labels after __regulateLabels
+      @ In, indices, list(int), the algorithm's label of each center
+      @ Out, centerLabels, list(int), the label of each center, matching the samples' labels
+    """
+    oldToNew = dict(zip(np.asarray(rawLabels).tolist(), np.asarray(labels).tolist()))
+    nextLabel = max(oldToNew.values(), default=-1) + 1
+    centerLabels = []
+    for index in np.asarray(indices).tolist():
+      if index not in oldToNew:
+        oldToNew[index] = nextLabel
+        nextLabel += 1
+      centerLabels.append(oldToNew[index])
+    return centerLabels
+
   def __runSciKitLearn(self, Input):
     """
       This method executes the postprocessor action. In this case it loads the
@@ -586,8 +606,10 @@ class DataMining(PostProcessorInterface):
     if 'bicluster' == self.unSupervisedEngine.getDataMiningType():
       self.raiseAnError(RuntimeError, 'Bicluster has not yet been implemented.')
     ## Rename the algorithm output to point to the user-defined label feature
+    rawLabels = labels = None
     if 'labels' in outputDict['outputs']:
-      labels = self.__regulateLabels(outputDict['outputs'].pop('labels'))
+      rawLabels = outputDict['outputs'].pop('labels')
+      labels = self.__regulateLabels(rawLabels)
       outputDict['outputs'][self.labelFeature] = labels #outputDict['outputs'].pop('labels')
     elif 'embeddingVectors' in outputDict['outputs']:
       transformedData = outputDict['outputs'].pop('embeddingVectors')
@@ -604,6 +626,9 @@ class DataMining(PostProcessorInterface):
           ## Does skl not provide a correlation between label ids and cluster centers?
           if 'clusterCentersIndices' in solutionExportDict:
             indices = solutionExportDict['clusterCentersIndices']
+          elif rawLabels is not None:
+            # center k is the algorithm's cluster k
+            indices = self.__centerLabels(rawLabels, labels, range(len(centers)))
           else:
             indices = list(range(len(centers)))
           rlzs = {}
@@ -650,7 +675,10 @@ class DataMining(PostProcessorInterface):
 
         ## Does skl not provide a correlation between label ids and Gaussian
         ## centers?
+        # component k is the algorithm's label k
         indices = list(range(len(mixtureMeans)))
+        if rawLabels is not None:
+          indices = self.__centerLabels(rawLabels, labels, indices)
         rlzs = {}
         additionalOutput = {}
         rlzs[self.labelFeature] = np.atleast_1d(indices)
