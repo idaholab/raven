@@ -1245,4 +1245,27 @@
       output = 'discrete/constrained/MinwoRepMultiObjectiveConvHypervolume/1-population.png'
     [../]
   [../]
+
+  [./GA_noConvergenceNode]
+    # no <convergence> node: the default objective criterion must not stop the run with a TypeError
+    type = 'RavenFramework'
+    input = 'continuous/unconstrained/testGANoConvergenceNode.xml'
+    [./csv]
+      type = UnorderedCSV
+      output = 'continuous/unconstrained/noConvergenceNode/solution.csv'
+      rel_err = 1e-5
+    [../]
+  [../]
+
+  [./NSGA-II_noConvergenceNode]
+    # same for MultiObjectiveGeneticAlgorithm (NSGA-II)
+    type = 'RavenFramework'
+    input = 'continuous/unconstrained/testNSGAIINoConvergenceNode.xml'
+    [./csv]
+      type = UnorderedCSV
+      output = 'continuous/unconstrained/noConvergenceNodeNSGAII/solution.csv'
+      rel_err = 1e-5
+      zero_threshold = 1e-9
+    [../]
+  [../]
 []

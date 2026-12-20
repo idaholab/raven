@@ -1,0 +1,126 @@
+<Simulation verbosity="quiet">
+  <TestInfo>
+    <name>framework/Optimizers/GeneticAlgorithms/continuous/unconstrained/testGANoConvergenceNode</name>
+    <author>Jimmy-INL</author>
+    <created>2026-12-20</created>
+    <classesTested>Optimizers.GeneticAlgorithm</classesTested>
+    <description>GeneticAlgorithm with no convergence node (the default objective criterion is used): Beale, 10 designs x 5 generations. It used to stop at the first convergence check with TypeError: 'float' object is not subscriptable.</description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>noConvergenceNode</WorkingDir>
+    <Sequence>optimize, writeSolution</Sequence>
+    <batchSize>1</batchSize>
+  </RunInfo>
+
+  <VariableGroups>
+    <Group name="inputVariables">x, y</Group>
+    <Group name="outputVariables">ans</Group>
+  </VariableGroups>
+
+  <Models>
+    <ExternalModel name="model" subType="" ModuleToLoad="../../../../AnalyticModels/optimizing/beale.py">
+      <inputs>x, y</inputs>
+      <outputs>ans</outputs>
+    </ExternalModel>
+  </Models>
+
+  <Distributions>
+    <Uniform name="x_dist">
+      <lowerBound>-4.5</lowerBound>
+      <upperBound>4.5</upperBound>
+    </Uniform>
+    <Uniform name="y_dist">
+      <lowerBound>-4.5</lowerBound>
+      <upperBound>4.5</upperBound>
+    </Uniform>
+  </Distributions>
+
+  <Samplers>
+    <MonteCarlo name="initialPopulation">
+      <samplerInit>
+        <limit>10</limit>
+        <initialSeed>42</initialSeed>
+      </samplerInit>
+      <variable name="x">
+        <distribution>x_dist</distribution>
+      </variable>
+      <variable name="y">
+        <distribution>y_dist</distribution>
+      </variable>
+    </MonteCarlo>
+  </Samplers>
+
+  <Optimizers>
+    <GeneticAlgorithm name="optimizer">
+      <samplerInit>
+        <limit>5</limit>
+        <initialSeed>42</initialSeed>
+        <writeSteps>every</writeSteps>
+        <type>min</type>
+      </samplerInit>
+      <GAparams>
+        <populationSize>10</populationSize>
+        <parentSelection>tournamentSelection</parentSelection>
+        <reproduction>
+          <crossover type="sbxCrossover">
+            <crossoverProb>0.9</crossoverProb>
+          </crossover>
+          <mutation type="polynomialMutator">
+            <mutationProb>0.5</mutationProb>
+          </mutation>
+        </reproduction>
+        <fitness type="feasibleFirst" />
+        <survivorSelection>fitnessBased</survivorSelection>
+      </GAparams>
+      <variable name="x">
+        <distribution>x_dist</distribution>
+      </variable>
+      <variable name="y">
+        <distribution>y_dist</distribution>
+      </variable>
+      <objective>ans</objective>
+      <TargetEvaluation class="DataObjects" type="PointSet">evaluations</TargetEvaluation>
+      <Sampler class="Samplers" type="MonteCarlo">initialPopulation</Sampler>
+    </GeneticAlgorithm>
+  </Optimizers>
+
+  <Steps>
+    <MultiRun name="optimize" re-seeding="42">
+      <Input class="DataObjects" type="PointSet">placeholder</Input>
+      <Model class="Models" type="ExternalModel">model</Model>
+      <Optimizer class="Optimizers" type="GeneticAlgorithm">optimizer</Optimizer>
+      <SolutionExport class="DataObjects" type="PointSet">solutionData</SolutionExport>
+      <Output class="DataObjects" type="PointSet">evaluations</Output>
+    </MultiRun>
+    <IOStep name="writeSolution">
+      <Input class="DataObjects" type="PointSet">solutionData</Input>
+      <Input class="DataObjects" type="PointSet">evaluations</Input>
+      <Output class="OutStreams" type="Print">solution</Output>
+      <Output class="OutStreams" type="Print">evaluations</Output>
+    </IOStep>
+  </Steps>
+
+  <DataObjects>
+    <PointSet name="placeholder" />
+    <PointSet name="evaluations">
+      <Input>inputVariables</Input>
+      <Output>outputVariables</Output>
+    </PointSet>
+    <PointSet name="solutionData">
+      <Input>trajID</Input>
+      <Output>x, y, ans, age, batchId, fitness, iteration, accepted</Output>
+    </PointSet>
+  </DataObjects>
+
+  <OutStreams>
+    <Print name="solution">
+      <type>csv</type>
+      <source>solutionData</source>
+    </Print>
+    <Print name="evaluations">
+      <type>csv</type>
+      <source>evaluations</source>
+      <what>input, output</what>
+    </Print>
+  </OutStreams>
+</Simulation>
