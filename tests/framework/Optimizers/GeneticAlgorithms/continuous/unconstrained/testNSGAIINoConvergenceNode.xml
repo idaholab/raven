@@ -1,0 +1,136 @@
+<Simulation verbosity="quiet">
+  <TestInfo>
+    <name>framework/Optimizers/GeneticAlgorithms/continuous/unconstrained/testNSGAIINoConvergenceNode</name>
+    <author>Jimmy-INL</author>
+    <created>2026-12-20</created>
+    <classesTested>Optimizers.GeneticAlgorithm</classesTested>
+    <description>MultiObjectiveGeneticAlgorithm (NSGA-II) with no convergence node (the default objective criterion is used): ZDT1, 10 designs x 5 generations. It used to stop at the first convergence check with TypeError: 'float' object is not subscriptable.</description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>noConvergenceNodeNSGAII</WorkingDir>
+    <Sequence>optimize, writeSolution</Sequence>
+    <batchSize>1</batchSize>
+  </RunInfo>
+
+  <VariableGroups>
+    <Group name="inputVariables">x1, x2, x3</Group>
+    <Group name="outputVariables">obj1, obj2</Group>
+  </VariableGroups>
+
+  <Models>
+    <ExternalModel name="model" subType="" ModuleToLoad="../../../../AnalyticModels/optimizing/ZDT_model.py">
+      <inputs>x1, x2, x3</inputs>
+      <outputs>obj1, obj2</outputs>
+    </ExternalModel>
+  </Models>
+
+  <Distributions>
+    <Uniform name="x1_dist">
+      <lowerBound>0</lowerBound>
+      <upperBound>1</upperBound>
+    </Uniform>
+    <Uniform name="x2_dist">
+      <lowerBound>0</lowerBound>
+      <upperBound>1</upperBound>
+    </Uniform>
+    <Uniform name="x3_dist">
+      <lowerBound>0</lowerBound>
+      <upperBound>1</upperBound>
+    </Uniform>
+  </Distributions>
+
+  <Samplers>
+    <MonteCarlo name="initialPopulation">
+      <samplerInit>
+        <limit>10</limit>
+        <initialSeed>42</initialSeed>
+      </samplerInit>
+      <variable name="x1">
+        <distribution>x1_dist</distribution>
+      </variable>
+      <variable name="x2">
+        <distribution>x2_dist</distribution>
+      </variable>
+      <variable name="x3">
+        <distribution>x3_dist</distribution>
+      </variable>
+    </MonteCarlo>
+  </Samplers>
+
+  <Optimizers>
+    <MultiObjectiveGeneticAlgorithm name="optimizer" type="NSGA-II">
+      <samplerInit>
+        <limit>5</limit>
+        <initialSeed>42</initialSeed>
+        <writeSteps>every</writeSteps>
+        <type>min, min</type>
+      </samplerInit>
+      <GAparams>
+        <populationSize>10</populationSize>
+        <parentSelection>tournamentSelection</parentSelection>
+        <reproduction>
+          <crossover type="sbxCrossover">
+            <crossoverProb>0.9</crossoverProb>
+          </crossover>
+          <mutation type="polynomialMutator">
+            <mutationProb>0.3333</mutationProb>
+          </mutation>
+        </reproduction>
+        <fitness type="feasibleFirst" />
+        <survivorSelection>rankNcrowdingBased</survivorSelection>
+      </GAparams>
+      <variable name="x1">
+        <distribution>x1_dist</distribution>
+      </variable>
+      <variable name="x2">
+        <distribution>x2_dist</distribution>
+      </variable>
+      <variable name="x3">
+        <distribution>x3_dist</distribution>
+      </variable>
+      <objective>obj1, obj2</objective>
+      <TargetEvaluation class="DataObjects" type="PointSet">evaluations</TargetEvaluation>
+      <Sampler class="Samplers" type="MonteCarlo">initialPopulation</Sampler>
+    </MultiObjectiveGeneticAlgorithm>
+  </Optimizers>
+
+  <Steps>
+    <MultiRun name="optimize" re-seeding="42">
+      <Input class="DataObjects" type="PointSet">placeholder</Input>
+      <Model class="Models" type="ExternalModel">model</Model>
+      <Optimizer class="Optimizers" type="MultiObjectiveGeneticAlgorithm">optimizer</Optimizer>
+      <SolutionExport class="DataObjects" type="PointSet">solutionData</SolutionExport>
+      <Output class="DataObjects" type="PointSet">evaluations</Output>
+    </MultiRun>
+    <IOStep name="writeSolution">
+      <Input class="DataObjects" type="PointSet">solutionData</Input>
+      <Input class="DataObjects" type="PointSet">evaluations</Input>
+      <Output class="OutStreams" type="Print">solution</Output>
+      <Output class="OutStreams" type="Print">evaluations</Output>
+    </IOStep>
+  </Steps>
+
+  <DataObjects>
+    <PointSet name="placeholder" />
+    <PointSet name="evaluations">
+      <Input>inputVariables</Input>
+      <Output>outputVariables</Output>
+    </PointSet>
+    <PointSet name="solutionData">
+      <Input>trajID</Input>
+      <Output>x1, x2, x3, obj1, obj2, age, batchId, rank, CD, FitnessEvaluation_obj1, FitnessEvaluation_obj2, accepted</Output>
+    </PointSet>
+  </DataObjects>
+
+  <OutStreams>
+    <Print name="solution">
+      <type>csv</type>
+      <source>solutionData</source>
+    </Print>
+    <Print name="evaluations">
+      <type>csv</type>
+      <source>evaluations</source>
+      <what>input, output</what>
+    </Print>
+  </OutStreams>
+</Simulation>
