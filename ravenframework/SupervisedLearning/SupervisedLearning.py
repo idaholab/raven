@@ -707,7 +707,7 @@ class SupervisedLearning(BaseInterface):
     """
     # reseeding is common to many
     seed = params.pop('seed', None)
-    if seed:
+    if seed is not None:
       self.reseed(seed)
     # overload this method in subclasses to load other parameters
 
