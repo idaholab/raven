@@ -193,6 +193,39 @@ def test_elitism_count_is_capped_by_population_size():
   assert ga.population.sizes['chromosome'] == 2
 
 
+def test_elitism_clears_offspring_row_idx_for_a_rescued_parent_pool_elite():
+  """
+    _resolveNewGeneration sources any solution-export output column that isn't a decision variable,
+    the objective, fitness, age, or batchId directly from this generation's rlz, keyed by
+    popOffspringRowIdx[slot]. A rescued elite that came from the pre-selection parent pool (not this
+    generation's offspring) was never sampled this generation, so its slot must report None (no rlz
+    row) -- not a stale index left over from whichever individual ageBased/fitnessBased originally
+    put there, which would silently misattribute that other individual's extra output columns to the
+    rescued elite.
+  """
+  ga = _makeGA('ageBased', elitism=1, variables=['x1'])
+  variables = ['x1']
+  # parent0 is both the fittest (fitness 100) AND the oldest (age 5) -- ageBased would evict it
+  ga.population = xr.DataArray(np.array([[1.0], [2.0]]), dims=['chromosome', 'Gene'],
+                               coords={'chromosome': np.arange(2), 'Gene': variables})
+  ga.popFitVals = _dataset_from([100.0, 1.0], 'obj')
+  ga.popAges = [5, 0]
+  ga.popMinObjVals = [-100.0, -1.0]
+  ga.popConstraintVals = None
+  rlz, offspring = _rlz_offspring_from([[9.0]], [-2.0], variables)
+  offspringFitVals = _dataset_from([2.0], 'obj')
+  singleObjSurvivorSelect(ga, info={}, rlz=rlz, traj=0, offspring=offspring,
+                          offspringFitVals=offspringFitVals, minObjVals=[-2.0], constraintVals=None)
+  rescuedSlot = ga.population.values[:, 0].tolist().index(1.0)
+  offspringSlot = 1 - rescuedSlot
+  # the rescued elite has no rlz row this generation -- it was not sampled this generation
+  assert ga.popOffspringRowIdx[rescuedSlot] is None
+  # the actual offspring keeps its own correct rlz row index, unaffected by the elitism correction
+  assert ga.popOffspringRowIdx[offspringSlot] == 0
+  # the rescued elite ages by one generation like any other carried-over survivor
+  assert ga.popAges[rescuedSlot] == 6
+
+
 if __name__ == "__main__":
   from pytest_runner import run_module
   run_module(__file__)

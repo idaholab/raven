@@ -95,7 +95,7 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
     @ In, offspringFitVals, xr.Dataset, fitness of offspring
     @ In, offspringMinObjVals, list, minimization-space objective values of offspring
     @ In, offspringConstraintVals, xr.DataArray or None, constraint values of offspring
-    @ Out, None (updates self.population and self.pop* variables in place)
+    @ Out, None (updates self.population, self.pop* variables, and self.popOffspringRowIdx in place)
   """
   objVar = self._objectiveVar[0]
   variables = list(self.toBeSampled)
@@ -105,7 +105,10 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
   combinedPop = np.concatenate([preSelectPop.data, offspring.data])
   combinedFit = np.concatenate([np.asarray(preSelectFitVals[objVar].data, dtype=float).reshape(-1),
                                  np.asarray(offspringFitVals[objVar].data, dtype=float).reshape(-1)])
-  combinedAge = list(preSelectAges) + [0] * nOffspring
+  # Parent-pool individuals (idx < popSize) are carried over into the new generation, so they age by
+  # one generation just like any other carried-over survivor in ageBased/fitnessBased; offspring
+  # (idx >= popSize) are newly born this generation and start at age 0.
+  combinedAge = [age + 1 for age in preSelectAges] + [0] * nOffspring
   combinedObj = np.concatenate([np.asarray(preSelectMinObjVals, dtype=float).reshape(-1),
                                  np.asarray(offspringMinObjVals, dtype=float).reshape(-1)])
   preCons = _constraintRows(preSelectConstraintVals, popSize)
@@ -122,6 +125,11 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
   newMinObjVals = np.asarray(self.popMinObjVals, dtype=float).reshape(-1).copy()
   newCons = _constraintRows(self.popConstraintVals, newPopSize)
   newCons = newCons.copy() if newCons is not None else None
+  # _resolveNewGeneration sources any solution-export output column that isn't a decision variable,
+  # the objective, fitness, age, or batchId straight from this generation's rlz, keyed by
+  # popOffspringRowIdx[slot]; a rescued elite that overwrites a slot must get this re-pointed too,
+  # or that lookup silently keeps attributing some other individual's rlz row to the elite's slot.
+  newOffspringRowIdx = list(self.popOffspringRowIdx) if self.popOffspringRowIdx is not None else [None] * newPopSize
 
   claimedSlots = set()
   for eliteIdx in eliteOrder:
@@ -147,6 +155,11 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
     newMinObjVals[worstSlot] = combinedObj[eliteIdx]
     if newCons is not None and combinedCons is not None:
       newCons[worstSlot] = combinedCons[eliteIdx]
+    # eliteIdx < popSize came from the pre-selection parent pool: it wasn't sampled this generation,
+    # so there is no rlz row for it (None, same convention as any other carried-over parent).
+    # eliteIdx >= popSize is this generation's offspring row (eliteIdx - popSize), which aligns 1:1
+    # with rlz by construction (offspring is built from rlz in row order; see singleObjSurvivorSelect).
+    newOffspringRowIdx[worstSlot] = (eliteIdx - popSize) if eliteIdx >= popSize else None
     claimedSlots.add(worstSlot)
 
   self.population = xr.DataArray(newPop, dims=['chromosome', 'Gene'],
@@ -158,3 +171,4 @@ def applyElitism(self, preSelectPop, preSelectFitVals, preSelectAges, preSelectM
   self.popMinObjVals = list(newMinObjVals)
   if newCons is not None:
     self.popConstraintVals = _constraintArray(newCons, self.popConstraintVals)
+  self.popOffspringRowIdx = newOffspringRowIdx
