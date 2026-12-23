@@ -80,7 +80,7 @@ class ImageDiff:
           # testImage = imread(open(testFilename,'r'))
           # ...didn't work on Windows Python because it couldn't sense the file type
           testImage = imread(testFilename)
-        except IOError:
+        except (IOError, ValueError):
           self.__message += 'Unrecognized file type for test image in imageio.imread: '+testFilename
           filesRead = False
           return (False, self.__message)
@@ -89,9 +89,9 @@ class ImageDiff:
           # goldImage = imread(open(goldFilename,'r'))
           # ...didn't work on Windows Python because it couldn't sense the file type
           goldImage = imread(goldFilename)
-        except IOError:
+        except (IOError, ValueError):
           filesRead = False
-          self.__message += 'Unrecognized file type for test image in imageio.imread: '+goldFilename
+          self.__message += 'Unrecognized file type for gold image in imageio.imread: '+goldFilename
           return (False, self.__message)
         #first check dimensionality
         if goldImage.shape != testImage.shape:
