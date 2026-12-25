@@ -1023,7 +1023,7 @@ class GeneralPlot(PlotInterface):
         self.options[subnode.tag]['plot'] = []
         for subsub in subnode:
           if subsub.tag == 'gridSpace':
-            self.options[subnode.tag][subsub.tag] = subsub.text.strip()
+            self.options[subnode.tag][subsub.tag] = (subsub.text or '').strip()
           elif subsub.tag == 'plot':
             tempDict = {}
             foundPlot = True
@@ -1031,28 +1031,28 @@ class GeneralPlot(PlotInterface):
               if subsubsub.tag == 'gridLocation':
                 tempDict[subsubsub.tag] = {}
                 for subsubsubsub in subsubsub:
-                  tempDict[subsubsub.tag][subsubsubsub.tag] = subsubsubsub.text.strip()
+                  tempDict[subsubsub.tag][subsubsubsub.tag] = (subsubsubsub.text or '').strip()
               elif subsubsub.tag == 'range':
                 tempDict[subsubsub.tag] = {}
                 for subsubsubsub in subsubsub:
-                  tempDict[subsubsub.tag][subsubsubsub.tag] = subsubsubsub.text.strip()
+                  tempDict[subsubsub.tag][subsubsubsub.tag] = (subsubsubsub.text or '').strip()
               elif subsubsub.tag != 'kwargs':
-                tempDict[subsubsub.tag] = subsubsub.text.strip()
+                tempDict[subsubsub.tag] = (subsubsub.text or '').strip()
               else:
                 tempDict['attributes'] = {}
                 for sss in subsubsub:
-                  tempDict['attributes'][sss.tag] = sss.text.strip()
+                  tempDict['attributes'][sss.tag] = (sss.text or '').strip()
             self.options[subnode.tag][subsub.tag].append(tempDict)
           elif subsub.tag == 'legend':
             self.options[subnode.tag][subsub.tag] = {}
             for legendChild in subsub:
-              self.options[subnode.tag][subsub.tag][legendChild.tag] = utils.tryParse(legendChild.text.strip())
+              self.options[subnode.tag][subsub.tag][legendChild.tag] = utils.tryParse((legendChild.text or '').strip())
           else:
-            self.options[subnode.tag][subsub.tag] = subsub.text.strip()
+            self.options[subnode.tag][subsub.tag] = (subsub.text or '').strip()
       if subnode.tag in 'title':
         self.options[subnode.tag] = {}
         for subsub in subnode:
-          self.options[subnode.tag][subsub.tag] = subsub.text.strip()
+          self.options[subnode.tag][subsub.tag] = (subsub.text or '').strip()
         if 'text'     not in self.options[subnode.tag].keys():
           self.options[subnode.tag]['text'    ] = xmlNode.attrib['name']
         if 'location' not in self.options[subnode.tag].keys():
@@ -1061,7 +1061,7 @@ class GeneralPlot(PlotInterface):
       if subnode.tag == 'figureProperties':
         self.options[subnode.tag] = {}
         for subsub in subnode:
-          self.options[subnode.tag][subsub.tag] = subsub.text.strip()
+          self.options[subnode.tag][subsub.tag] = (subsub.text or '').strip()
     self.type = 'OutStreamPlot'
 
     if 'plotSettings' not in self.options:

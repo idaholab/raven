@@ -1,0 +1,76 @@
+<?xml version="1.0" ?>
+<Simulation verbosity="silent">
+  <TestInfo>
+    <name>framework/OutStreams.emptyPlotSettings</name>
+    <author>MohammadAbdo</author>
+    <created>2026-12-24</created>
+    <classesTested>OutStreams.Plot</classesTested>
+    <description>
+       A Plot whose settings are empty elements (an empty xlabel, an empty title text) must be read as
+       blank, as a single space is, instead of failing on None.strip() while reading the input.
+    </description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>plot</WorkingDir>
+    <Sequence>sample,plot</Sequence>
+    <batchSize>1</batchSize>
+  </RunInfo>
+
+  <Files/>
+  <ExternalXML node="Models" xmlToLoad="sharedModel.xml"/>
+  <ExternalXML node="Distributions" xmlToLoad="sharedDistributions.xml"/>
+  <ExternalXML node="Samplers" xmlToLoad="sharedSamplers.xml"/>
+
+  <OutStreams>
+    <Plot  name="emptySettings" overwrite="false">
+      <plotSettings>
+        <plot>
+          <type>scatter</type>
+          <x>PointSet|Input|X</x>
+          <y>PointSet|Input|Y</y>
+          <xlabel/>
+          <ylabel> </ylabel>
+          <colorMap>PointSet|Output|Z</colorMap>
+          <cmap>RdBu</cmap>
+          <range>
+            <xmin>0.0</xmin>
+            <xmax>1.0</xmax>
+            <ymin>1.0</ymin>
+            <ymax>2.0</ymax>
+          </range>
+          <linewidths>0</linewidths>
+        </plot>
+      </plotSettings>
+      <kwargs><linewidths>0</linewidths></kwargs>
+      <actions>
+        <how>png</how>
+        <figureProperties>
+          <frameon>false</frameon>
+          <figsize>1,1</figsize>
+        </figureProperties>
+        <title>
+          <text/>
+        </title>
+        <colorbar>off</colorbar>
+        <axis>off</axis>
+        <grid>off</grid>
+        <axesBox>off</axesBox>
+      </actions>
+    </Plot>
+  </OutStreams>
+
+  <Steps>
+    <MultiRun name="sample" pauseAtEnd="false">
+      <Input class="DataObjects" type="PointSet">inputHolder</Input>
+      <Model class="Models" type="ExternalModel">PythonModule</Model>
+      <Sampler class="Samplers" type="Grid">RAVENGrid</Sampler>
+      <Output class="DataObjects" type="PointSet">PointSet</Output>
+    </MultiRun>
+    <IOStep name="plot" pauseAtEnd="false">
+      <Input class="DataObjects" type="PointSet">PointSet</Input>
+      <Output class="OutStreams" type="Plot">emptySettings</Output>
+    </IOStep>
+  </Steps>
+  <ExternalXML node="DataObjects" xmlToLoad="sharedDataObjects.xml"/>
+
+</Simulation>
