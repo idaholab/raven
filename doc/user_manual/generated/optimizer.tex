@@ -55,10 +55,11 @@ the changes below. Each item states what happens to an old input that is not upd
     at initialization that the distribution has at least as many values as variables, and stops with an
     error otherwise; duplicate values in user-provided \xmlNode{initial} points are repaired. This applies
     to every optimizer, not only the genetic algorithms.
-  \item \textbf{Restart files.} Restart (\texttt{.ravenrst}) files written by an earlier RAVEN genetic
-    algorithm cannot be resumed; a \xmlNode{GeneticAlgorithm} stops with an error that says so. A
-    multi-objective restart file is also refused because it was written by \xmlNode{GeneticAlgorithm}.
-    Start such runs again without the restart file.
+  \item \textbf{Checkpoints.} The \xmlNode{writeCheckpoint} and \xmlNode{restartFrom} nodes of
+    \xmlNode{samplerInit} are replaced by the \xmlNode{checkpoint} node of every optimizer, whose resumed
+    runs equal uninterrupted runs (see the user guide section on checkpoints). Restart (\texttt{.ravenrst})
+    files cannot be resumed; start such runs again. Inputs can be converted with
+    \texttt{scripts/conversionScripts/toCheckpointNode.py}.
   \item \textbf{Plugin and developer code.} Code that reads optimizer internals must use the new names:
     the \texttt{info['optVal']} key and the \texttt{\_expectedOptVal} attribute are now
     \texttt{info['minObjVal']} and \texttt{\_expectedMinObjVal} in \xmlNode{GradientDescent},
@@ -224,28 +225,6 @@ writing.
           In case of \xmlString{every}, the \xmlNode{SolutionExport} will be updated with each
           iteration               of the Optimizer.
 
-        \item \xmlNode{writeCheckpoint}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
-          Enables writing of optimizer state checkpoints after each completed iteration.
-          When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-          can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-          optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-          file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-          optional \xmlAttr{interval} attribute controls how many completed iterations occur
-          between writes (default: 1).
-          The \xmlNode{writeCheckpoint} node recognizes the following parameters:
-            \begin{itemize}
-              \item \xmlAttr{file}: \xmlDesc{string, optional},
-                Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.
-              \item \xmlAttr{interval}: \xmlDesc{integer, optional},
-                Number of completed iterations between checkpoint writes. Default: 1.
-          \end{itemize}
-
-        \item \xmlNode{restartFrom}: \xmlDesc{string},
-          Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-          should resume. The optimizer validates that the settings in the restart file are
-          compatible with the current XML configuration before restoring state. See
-          \xmlNode{writeCheckpoint} for producing restart files.
-
         \item \xmlNode{initialSeed}: \xmlDesc{integer},
           seed for random number generation. Note that by default RAVEN uses an internal seed,
           so this seed must be changed to observe changed behavior. \default{RAVEN-determined}
@@ -254,6 +233,28 @@ writing.
           the type of optimization to perform. \xmlString{min} will search for the lowest
           \xmlNode{objective} value, while \xmlString{max} will search for the highest value.
           For multi-objective, this can be a list like min, max.
+      \end{itemize}
+
+    \item \xmlNode{checkpoint}:
+      records the step that runs this optimizer in a checkpoint file while it runs, so that
+      an interrupted run can be resumed. A resumed run gives the same results as a run that
+      was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+      history, serving every recorded model evaluation from the file instead of running the
+      model, checks that every regenerated model input equals the recorded one, and then
+      continues the run. See the user guide section on checkpoints.
+
+      The \xmlNode{checkpoint} node recognizes the following subnodes:
+      \begin{itemize}
+        \item \xmlNode{file}: \xmlDesc{string},
+          checkpoint file path, relative to the \xmlNode{WorkingDir}.
+          \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}
+
+        \item \xmlNode{resume}: \xmlDesc{[no, auto, yes]},
+          whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+          it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the
+          file               exists, otherwise start a new run (for batch-queue jobs that resubmit
+          the same input after               an interruption); \xmlString{yes}: resume, and the file
+          must exist. \default{no}
       \end{itemize}
 
     \item \xmlNode{gradient}:
@@ -806,28 +807,6 @@ Gradient Descent Example:
           In case of \xmlString{every}, the \xmlNode{SolutionExport} will be updated with each
           iteration               of the Optimizer.
 
-        \item \xmlNode{writeCheckpoint}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
-          Enables writing of optimizer state checkpoints after each completed iteration.
-          When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-          can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-          optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-          file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-          optional \xmlAttr{interval} attribute controls how many completed iterations occur
-          between writes (default: 1).
-          The \xmlNode{writeCheckpoint} node recognizes the following parameters:
-            \begin{itemize}
-              \item \xmlAttr{file}: \xmlDesc{string, optional},
-                Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.
-              \item \xmlAttr{interval}: \xmlDesc{integer, optional},
-                Number of completed iterations between checkpoint writes. Default: 1.
-          \end{itemize}
-
-        \item \xmlNode{restartFrom}: \xmlDesc{string},
-          Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-          should resume. The optimizer validates that the settings in the restart file are
-          compatible with the current XML configuration before restoring state. See
-          \xmlNode{writeCheckpoint} for producing restart files.
-
         \item \xmlNode{initialSeed}: \xmlDesc{integer},
           seed for random number generation. Note that by default RAVEN uses an internal seed,
           so this seed must be changed to observe changed behavior. \default{RAVEN-determined}
@@ -836,6 +815,28 @@ Gradient Descent Example:
           the type of optimization to perform. \xmlString{min} will search for the lowest
           \xmlNode{objective} value, while \xmlString{max} will search for the highest value.
           For multi-objective, this can be a list like min, max.
+      \end{itemize}
+
+    \item \xmlNode{checkpoint}:
+      records the step that runs this optimizer in a checkpoint file while it runs, so that
+      an interrupted run can be resumed. A resumed run gives the same results as a run that
+      was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+      history, serving every recorded model evaluation from the file instead of running the
+      model, checks that every regenerated model input equals the recorded one, and then
+      continues the run. See the user guide section on checkpoints.
+
+      The \xmlNode{checkpoint} node recognizes the following subnodes:
+      \begin{itemize}
+        \item \xmlNode{file}: \xmlDesc{string},
+          checkpoint file path, relative to the \xmlNode{WorkingDir}.
+          \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}
+
+        \item \xmlNode{resume}: \xmlDesc{[no, auto, yes]},
+          whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+          it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the
+          file               exists, otherwise start a new run (for batch-queue jobs that resubmit
+          the same input after               an interruption); \xmlString{yes}: resume, and the file
+          must exist. \default{no}
       \end{itemize}
 
     \item \xmlNode{convergence}:
@@ -1277,28 +1278,6 @@ Simulated Annealing Example:
           In case of \xmlString{every}, the \xmlNode{SolutionExport} will be updated with each
           iteration               of the Optimizer.
 
-        \item \xmlNode{writeCheckpoint}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
-          Enables writing of optimizer state checkpoints after each completed iteration.
-          When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-          can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-          optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-          file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-          optional \xmlAttr{interval} attribute controls how many completed iterations occur
-          between writes (default: 1).
-          The \xmlNode{writeCheckpoint} node recognizes the following parameters:
-            \begin{itemize}
-              \item \xmlAttr{file}: \xmlDesc{string, optional},
-                Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.
-              \item \xmlAttr{interval}: \xmlDesc{integer, optional},
-                Number of completed iterations between checkpoint writes. Default: 1.
-          \end{itemize}
-
-        \item \xmlNode{restartFrom}: \xmlDesc{string},
-          Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-          should resume. The optimizer validates that the settings in the restart file are
-          compatible with the current XML configuration before restoring state. See
-          \xmlNode{writeCheckpoint} for producing restart files.
-
         \item \xmlNode{initialSeed}: \xmlDesc{integer},
           seed for random number generation. Note that by default RAVEN uses an internal seed,
           so this seed must be changed to observe changed behavior. \default{RAVEN-determined}
@@ -1307,6 +1286,28 @@ Simulated Annealing Example:
           the type of optimization to perform. \xmlString{min} will search for the lowest
           \xmlNode{objective} value, while \xmlString{max} will search for the highest value.
           For multi-objective, this can be a list like min, max.
+      \end{itemize}
+
+    \item \xmlNode{checkpoint}:
+      records the step that runs this optimizer in a checkpoint file while it runs, so that
+      an interrupted run can be resumed. A resumed run gives the same results as a run that
+      was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+      history, serving every recorded model evaluation from the file instead of running the
+      model, checks that every regenerated model input equals the recorded one, and then
+      continues the run. See the user guide section on checkpoints.
+
+      The \xmlNode{checkpoint} node recognizes the following subnodes:
+      \begin{itemize}
+        \item \xmlNode{file}: \xmlDesc{string},
+          checkpoint file path, relative to the \xmlNode{WorkingDir}.
+          \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}
+
+        \item \xmlNode{resume}: \xmlDesc{[no, auto, yes]},
+          whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+          it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the
+          file               exists, otherwise start a new run (for batch-queue jobs that resubmit
+          the same input after               an interruption); \xmlString{yes}: resume, and the file
+          must exist. \default{no}
       \end{itemize}
 
     \item \xmlNode{GAparams}:
@@ -1918,28 +1919,6 @@ Genetic Algorithm Example:
           In case of \xmlString{every}, the \xmlNode{SolutionExport} will be updated with each
           iteration               of the Optimizer.
 
-        \item \xmlNode{writeCheckpoint}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
-          Enables writing of optimizer state checkpoints after each completed iteration.
-          When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-          can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-          optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-          file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-          optional \xmlAttr{interval} attribute controls how many completed iterations occur
-          between writes (default: 1).
-          The \xmlNode{writeCheckpoint} node recognizes the following parameters:
-            \begin{itemize}
-              \item \xmlAttr{file}: \xmlDesc{string, optional},
-                Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.
-              \item \xmlAttr{interval}: \xmlDesc{integer, optional},
-                Number of completed iterations between checkpoint writes. Default: 1.
-          \end{itemize}
-
-        \item \xmlNode{restartFrom}: \xmlDesc{string},
-          Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-          should resume. The optimizer validates that the settings in the restart file are
-          compatible with the current XML configuration before restoring state. See
-          \xmlNode{writeCheckpoint} for producing restart files.
-
         \item \xmlNode{initialSeed}: \xmlDesc{integer},
           seed for random number generation. Note that by default RAVEN uses an internal seed,
           so this seed must be changed to observe changed behavior. \default{RAVEN-determined}
@@ -1948,6 +1927,28 @@ Genetic Algorithm Example:
           the type of optimization to perform. \xmlString{min} will search for the lowest
           \xmlNode{objective} value, while \xmlString{max} will search for the highest value.
           For multi-objective, this can be a list like min, max.
+      \end{itemize}
+
+    \item \xmlNode{checkpoint}:
+      records the step that runs this optimizer in a checkpoint file while it runs, so that
+      an interrupted run can be resumed. A resumed run gives the same results as a run that
+      was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+      history, serving every recorded model evaluation from the file instead of running the
+      model, checks that every regenerated model input equals the recorded one, and then
+      continues the run. See the user guide section on checkpoints.
+
+      The \xmlNode{checkpoint} node recognizes the following subnodes:
+      \begin{itemize}
+        \item \xmlNode{file}: \xmlDesc{string},
+          checkpoint file path, relative to the \xmlNode{WorkingDir}.
+          \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}
+
+        \item \xmlNode{resume}: \xmlDesc{[no, auto, yes]},
+          whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+          it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the
+          file               exists, otherwise start a new run (for batch-queue jobs that resubmit
+          the same input after               an interruption); \xmlString{yes}: resume, and the file
+          must exist. \default{no}
       \end{itemize}
 
     \item \xmlNode{GAparams}:
@@ -2643,28 +2644,6 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
           In case of \xmlString{every}, the \xmlNode{SolutionExport} will be updated with each
           iteration               of the Optimizer.
 
-        \item \xmlNode{writeCheckpoint}: \xmlDesc{[True, Yes, 1, False, No, 0, t, y, 1, f, n, 0]},
-          Enables writing of optimizer state checkpoints after each completed iteration.
-          When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-          can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-          optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-          file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-          optional \xmlAttr{interval} attribute controls how many completed iterations occur
-          between writes (default: 1).
-          The \xmlNode{writeCheckpoint} node recognizes the following parameters:
-            \begin{itemize}
-              \item \xmlAttr{file}: \xmlDesc{string, optional},
-                Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.
-              \item \xmlAttr{interval}: \xmlDesc{integer, optional},
-                Number of completed iterations between checkpoint writes. Default: 1.
-          \end{itemize}
-
-        \item \xmlNode{restartFrom}: \xmlDesc{string},
-          Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-          should resume. The optimizer validates that the settings in the restart file are
-          compatible with the current XML configuration before restoring state. See
-          \xmlNode{writeCheckpoint} for producing restart files.
-
         \item \xmlNode{initialSeed}: \xmlDesc{integer},
           seed for random number generation. Note that by default RAVEN uses an internal seed,
           so this seed must be changed to observe changed behavior. \default{RAVEN-determined}
@@ -2673,6 +2652,28 @@ Multiobjective Genetic Algorithm Example (NSGA-II):
           the type of optimization to perform. \xmlString{min} will search for the lowest
           \xmlNode{objective} value, while \xmlString{max} will search for the highest value.
           For multi-objective, this can be a list like min, max.
+      \end{itemize}
+
+    \item \xmlNode{checkpoint}:
+      records the step that runs this optimizer in a checkpoint file while it runs, so that
+      an interrupted run can be resumed. A resumed run gives the same results as a run that
+      was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+      history, serving every recorded model evaluation from the file instead of running the
+      model, checks that every regenerated model input equals the recorded one, and then
+      continues the run. See the user guide section on checkpoints.
+
+      The \xmlNode{checkpoint} node recognizes the following subnodes:
+      \begin{itemize}
+        \item \xmlNode{file}: \xmlDesc{string},
+          checkpoint file path, relative to the \xmlNode{WorkingDir}.
+          \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}
+
+        \item \xmlNode{resume}: \xmlDesc{[no, auto, yes]},
+          whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+          it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the
+          file               exists, otherwise start a new run (for batch-queue jobs that resubmit
+          the same input after               an interruption); \xmlString{yes}: resume, and the file
+          must exist. \default{no}
       \end{itemize}
 
     \item \xmlNode{Acquisition}:

@@ -361,10 +361,11 @@ the changes below. Each item states what happens to an old input that is not upd
     at initialization that the distribution has at least as many values as variables, and stops with an
     error otherwise; duplicate values in user-provided \xmlNode{initial} points are repaired. This applies
     to every optimizer, not only the genetic algorithms.
-  \item \textbf{Restart files.} Restart (\texttt{.ravenrst}) files written by an earlier RAVEN genetic
-    algorithm cannot be resumed; a \xmlNode{GeneticAlgorithm} stops with an error that says so. A
-    multi-objective restart file is also refused because it was written by \xmlNode{GeneticAlgorithm}.
-    Start such runs again without the restart file.
+  \item \textbf{Checkpoints.} The \xmlNode{writeCheckpoint} and \xmlNode{restartFrom} nodes of
+    \xmlNode{samplerInit} are replaced by the \xmlNode{checkpoint} node of every optimizer, whose resumed
+    runs equal uninterrupted runs (see the user guide section on checkpoints). Restart (\texttt{.ravenrst})
+    files cannot be resumed; start such runs again. Inputs can be converted with
+    \texttt{scripts/conversionScripts/toCheckpointNode.py}.
   \item \textbf{Plugin and developer code.} Code that reads optimizer internals must use the new names:
     the \texttt{info['optVal']} key and the \texttt{\_expectedOptVal} attribute are now
     \texttt{info['minObjVal']} and \texttt{\_expectedMinObjVal} in \xmlNode{GradientDescent},
