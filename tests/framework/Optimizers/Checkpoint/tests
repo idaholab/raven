@@ -1,0 +1,167 @@
+[Tests]
+  # Each case: <case> runs uninterrupted; <case>Abort records a checkpoint and stops the process right
+  # after a given record (test hook RAVEN_CHECKPOINT_ABORT_AFTER); <case>Resume resumes from it and its
+  # outputs must equal the uninterrupted outputs line for line (text compare against <case>/Straight).
+  # batchSize is 1 everywhere: with batchSize > 1 the uninterrupted run itself depends on job completion order.
+  [./gdMultiTraj]
+    type = 'RavenFramework'
+    input = 'gdMultiTraj.xml'
+    csv = 'gdMultiTraj/Straight/optOut.csv gdMultiTraj/Straight/opt_export.csv gdMultiTraj/Straight/opt_export_0.csv gdMultiTraj/Straight/opt_export_1.csv gdMultiTraj/Straight/opt_export_2.csv gdMultiTraj/Straight/opt_export_3.csv gdMultiTraj/Straight/opt_export_4.csv'
+  [../]
+  [./gdMultiTrajAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gdMultiTrajCkpt.xml 271 gdMultiTraj/Ckpt/gdMultiTraj.ravenckpt'
+    prereq = gdMultiTraj
+  [../]
+  [./gdMultiTrajResume]
+    type = 'RavenFramework'
+    input = 'gdMultiTrajResume.xml'
+    text = 'gdMultiTraj/Resume/optOut.csv gdMultiTraj/Resume/opt_export.csv gdMultiTraj/Resume/opt_export_0.csv gdMultiTraj/Resume/opt_export_1.csv gdMultiTraj/Resume/opt_export_2.csv gdMultiTraj/Resume/opt_export_3.csv gdMultiTraj/Resume/opt_export_4.csv'
+    gold_files = '../gdMultiTraj/Straight/optOut.csv ../gdMultiTraj/Straight/opt_export.csv ../gdMultiTraj/Straight/opt_export_0.csv ../gdMultiTraj/Straight/opt_export_1.csv ../gdMultiTraj/Straight/opt_export_2.csv ../gdMultiTraj/Straight/opt_export_3.csv ../gdMultiTraj/Straight/opt_export_4.csv'
+    prereq = gdMultiTrajAbort
+  [../]
+  [./gdSpsa]
+    type = 'RavenFramework'
+    input = 'gdSpsa.xml'
+    csv = 'gdSpsa/Straight/optOut.csv gdSpsa/Straight/opt_export.csv gdSpsa/Straight/opt_export_0.csv'
+  [../]
+  [./gdSpsaAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gdSpsaCkpt.xml 23 gdSpsa/Ckpt/gdSpsa.ravenckpt'
+    prereq = gdSpsa
+  [../]
+  [./gdSpsaResume]
+    type = 'RavenFramework'
+    input = 'gdSpsaResume.xml'
+    text = 'gdSpsa/Resume/optOut.csv gdSpsa/Resume/opt_export.csv gdSpsa/Resume/opt_export_0.csv'
+    gold_files = '../gdSpsa/Straight/optOut.csv ../gdSpsa/Straight/opt_export.csv ../gdSpsa/Straight/opt_export_0.csv'
+    prereq = gdSpsaAbort
+  [../]
+  [./gdConstrained]
+    type = 'RavenFramework'
+    input = 'gdConstrained.xml'
+    csv = 'gdConstrained/Straight/opt_export.csv gdConstrained/Straight/opt_export_0.csv'
+  [../]
+  [./gdConstrainedAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gdConstrainedCkpt.xml 201 gdConstrained/Ckpt/gdConstrained.ravenckpt'
+    prereq = gdConstrained
+  [../]
+  [./gdConstrainedResume]
+    type = 'RavenFramework'
+    input = 'gdConstrainedResume.xml'
+    text = 'gdConstrained/Resume/opt_export.csv gdConstrained/Resume/opt_export_0.csv'
+    gold_files = '../gdConstrained/Straight/opt_export.csv ../gdConstrained/Straight/opt_export_0.csv'
+    prereq = gdConstrainedAbort
+  [../]
+  [./saConstrained]
+    type = 'RavenFramework'
+    input = 'saConstrained.xml'
+    csv = 'saConstrained/Straight/optOut.csv saConstrained/Straight/opt_export.csv saConstrained/Straight/opt_export_0.csv'
+  [../]
+  [./saConstrainedAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py saConstrainedCkpt.xml 101 saConstrained/Ckpt/saConstrained.ravenckpt'
+    prereq = saConstrained
+  [../]
+  [./saConstrainedResume]
+    type = 'RavenFramework'
+    input = 'saConstrainedResume.xml'
+    text = 'saConstrained/Resume/optOut.csv saConstrained/Resume/opt_export.csv saConstrained/Resume/opt_export_0.csv'
+    gold_files = '../saConstrained/Straight/optOut.csv ../saConstrained/Straight/opt_export.csv ../saConstrained/Straight/opt_export_0.csv'
+    prereq = saConstrainedAbort
+  [../]
+  [./gaConstrained]
+    type = 'RavenFramework'
+    input = 'gaConstrained.xml'
+    csv = 'gaConstrained/Straight/optOut.csv gaConstrained/Straight/opt_export.csv gaConstrained/Straight/opt_export_0.csv'
+  [../]
+  [./gaConstrainedAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gaConstrainedCkpt.xml 5 gaConstrained/Ckpt/gaConstrained.ravenckpt'
+    prereq = gaConstrained
+  [../]
+  [./gaConstrainedResume]
+    type = 'RavenFramework'
+    input = 'gaConstrainedResume.xml'
+    text = 'gaConstrained/Resume/optOut.csv gaConstrained/Resume/opt_export.csv gaConstrained/Resume/opt_export_0.csv'
+    gold_files = '../gaConstrained/Straight/optOut.csv ../gaConstrained/Straight/opt_export.csv ../gaConstrained/Straight/opt_export_0.csv'
+    prereq = gaConstrainedAbort
+  [../]
+  [./gaDiscrete]
+    type = 'RavenFramework'
+    input = 'gaDiscrete.xml'
+    csv = 'gaDiscrete/Straight/optOut.csv gaDiscrete/Straight/opt_export.csv gaDiscrete/Straight/opt_export_0.csv'
+  [../]
+  [./gaDiscreteAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gaDiscreteCkpt.xml 6 gaDiscrete/Ckpt/gaDiscrete.ravenckpt'
+    prereq = gaDiscrete
+  [../]
+  [./gaDiscreteResume]
+    type = 'RavenFramework'
+    input = 'gaDiscreteResume.xml'
+    text = 'gaDiscrete/Resume/optOut.csv gaDiscrete/Resume/opt_export.csv gaDiscrete/Resume/opt_export_0.csv'
+    gold_files = '../gaDiscrete/Straight/optOut.csv ../gaDiscrete/Straight/opt_export.csv ../gaDiscrete/Straight/opt_export_0.csv'
+    prereq = gaDiscreteAbort
+  [../]
+  [./nsga2CoreBU]
+    type = 'RavenFramework'
+    input = 'nsga2CoreBU.xml'
+    csv = 'nsga2CoreBU/Straight/optOut.csv nsga2CoreBU/Straight/opt_export.csv nsga2CoreBU/Straight/opt_export_0.csv'
+  [../]
+  [./nsga2CoreBUAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py nsga2CoreBUCkpt.xml 4 nsga2CoreBU/Ckpt/nsga2CoreBU.ravenckpt'
+    prereq = nsga2CoreBU
+  [../]
+  [./nsga2CoreBUResume]
+    type = 'RavenFramework'
+    input = 'nsga2CoreBUResume.xml'
+    text = 'nsga2CoreBU/Resume/optOut.csv nsga2CoreBU/Resume/opt_export.csv nsga2CoreBU/Resume/opt_export_0.csv'
+    gold_files = '../nsga2CoreBU/Straight/optOut.csv ../nsga2CoreBU/Straight/opt_export.csv ../nsga2CoreBU/Straight/opt_export_0.csv'
+    prereq = nsga2CoreBUAbort
+  [../]
+  [./nsga2CoreBUFinal]
+    type = 'RavenFramework'
+    input = 'nsga2CoreBUFinal.xml'
+    csv = 'nsga2CoreBUFinal/Straight/optOut.csv nsga2CoreBUFinal/Straight/opt_export.csv nsga2CoreBUFinal/Straight/opt_export_0.csv'
+  [../]
+  [./nsga2CoreBUFinalAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py nsga2CoreBUFinalCkpt.xml 4 nsga2CoreBUFinal/Ckpt/nsga2CoreBUFinal.ravenckpt'
+    prereq = nsga2CoreBUFinal
+  [../]
+  [./nsga2CoreBUFinalResume]
+    type = 'RavenFramework'
+    input = 'nsga2CoreBUFinalResume.xml'
+    text = 'nsga2CoreBUFinal/Resume/optOut.csv nsga2CoreBUFinal/Resume/opt_export.csv nsga2CoreBUFinal/Resume/opt_export_0.csv'
+    gold_files = '../nsga2CoreBUFinal/Straight/optOut.csv ../nsga2CoreBUFinal/Straight/opt_export.csv ../nsga2CoreBUFinal/Straight/opt_export_0.csv'
+    prereq = nsga2CoreBUFinalAbort
+  [../]
+  [./bo]
+    # the Gaussian-process fits differ in the last digits between platforms, so the uninterrupted run is
+    # not golded; the resumed run is compared with the uninterrupted run of the same machine
+    type = 'RavenFramework'
+    input = 'bo.xml'
+    output = 'bo/Straight/final_opt.csv bo/Straight/optOut.csv bo/Straight/opt_export.csv bo/Straight/opt_export_0.csv'
+  [../]
+  [./boAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py boCkpt.xml 4 bo/Ckpt/bo.ravenckpt'
+    prereq = bo
+  [../]
+  [./boResume]
+    type = 'RavenFramework'
+    input = 'boResume.xml'
+    text = 'bo/Resume/final_opt.csv bo/Resume/optOut.csv bo/Resume/opt_export.csv bo/Resume/opt_export_0.csv'
+    gold_files = '../bo/Straight/final_opt.csv ../bo/Straight/optOut.csv ../bo/Straight/opt_export.csv ../bo/Straight/opt_export_0.csv'
+    prereq = boAbort
+  [../]
+  [./saConstrainedLimitChanged]
+    type = 'RavenErrors'
+    input = 'saConstrainedLimitChanged.xml'
+    expect_err = 'CheckpointDiverged'
+    prereq = saConstrainedResume
+  [../]
+[]

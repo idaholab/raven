@@ -1,0 +1,102 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Simulation verbosity="quiet">
+  <TestInfo>
+    <name>framework/Optimizers/Checkpoint.gdSpsaResume</name>
+    <author>Jimmy-INL</author>
+    <created>2026-12-25</created>
+    <classesTested>Steps.MultiRun, utils.checkpointJournal, Optimizers.GradientDescent</classesTested>
+    <description>Resumes from the checkpoint of the interrupted run and must reproduce the uninterrupted run byte for byte: GradientDescent with SPSA gradients, interrupted while a gradient evaluation is in flight.</description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>gdSpsa/Resume</WorkingDir>
+    <Sequence>optimize, print</Sequence>
+    <globalSeed>5489</globalSeed>
+  </RunInfo>
+  <Steps>
+    <MultiRun name="optimize">
+      <Input class="DataObjects" type="PointSet">placeholder</Input>
+      <Model class="Models" type="ExternalModel">beale</Model>
+      <Optimizer class="Optimizers" type="GradientDescent">opter</Optimizer>
+      <SolutionExport class="DataObjects" type="PointSet">opt_export</SolutionExport>
+      <Output class="DataObjects" type="PointSet">optOut</Output>
+      <Output class="OutStreams" type="Print">opt_export</Output>
+    </MultiRun>
+    <IOStep name="print">
+      <Input class="DataObjects" type="PointSet">opt_export</Input>
+      <Input class="DataObjects" type="PointSet">optOut</Input>
+      <Output class="OutStreams" type="Print">opt_export</Output>
+      <Output class="OutStreams" type="Print">optOut</Output>
+    </IOStep>
+  </Steps>
+  <Distributions>
+    <Uniform name="beale_dist">
+      <lowerBound>-4.5</lowerBound>
+      <upperBound>4.5</upperBound>
+    </Uniform>
+  </Distributions>
+  <Optimizers>
+    <GradientDescent name="opter">
+      <objective>ans</objective>
+      <variable name="x">
+        <distribution>beale_dist</distribution>
+        <initial>-2</initial>
+      </variable>
+      <variable name="y">
+        <distribution>beale_dist</distribution>
+        <initial>-2</initial>
+      </variable>
+      <TargetEvaluation class="DataObjects" type="PointSet">optOut</TargetEvaluation>
+      <samplerInit>
+        <limit>2000</limit>
+        <initialSeed>42</initialSeed>
+        <writeSteps>every</writeSteps>
+      </samplerInit>
+      <checkpoint>
+        <file>../Ckpt/gdSpsa.ravenckpt</file>
+        <resume>yes</resume>
+      </checkpoint>
+      <gradient>
+        <SPSA />
+      </gradient>
+      <stepSize>
+        <GradientHistory>
+          <growthFactor>1.2</growthFactor>
+          <shrinkFactor>1.1</shrinkFactor>
+        </GradientHistory>
+      </stepSize>
+      <acceptance>
+        <Strict />
+      </acceptance>
+      <convergence>
+        <gradient>1e1</gradient>
+      </convergence>
+    </GradientDescent>
+  </Optimizers>
+  <Models>
+    <ExternalModel ModuleToLoad="../../AnalyticModels/optimizing/beale" name="beale" subType="">
+      <variables>x,y,ans</variables>
+    </ExternalModel>
+  </Models>
+  <DataObjects>
+    <PointSet name="placeholder" />
+    <PointSet name="optOut">
+      <Input>x,y</Input>
+      <Output>ans</Output>
+    </PointSet>
+    <PointSet name="opt_export">
+      <Input>trajID</Input>
+      <Output>x,y,ans,stepSize,iteration,accepted,conv_gradient</Output>
+    </PointSet>
+  </DataObjects>
+  <OutStreams>
+    <Print name="optOut">
+      <type>csv</type>
+      <source>optOut</source>
+    </Print>
+    <Print name="opt_export">
+      <type>csv</type>
+      <source>opt_export</source>
+      <clusterLabel>trajID</clusterLabel>
+    </Print>
+  </OutStreams>
+</Simulation>
