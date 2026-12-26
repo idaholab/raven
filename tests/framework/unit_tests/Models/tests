@@ -3,4 +3,8 @@
     type = 'PyTest'
     input = 'test_postprocessor_spec_pytest.py'
   [../]
+  [./pytestPickledRomSeed]
+    type = 'PyTest'
+    input = 'test_pickled_rom_seed_pytest.py'
+  [../]
 []

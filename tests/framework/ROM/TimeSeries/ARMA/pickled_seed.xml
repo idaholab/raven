@@ -1,0 +1,110 @@
+<?xml version="1.0" ?>
+<Simulation verbosity="debug">
+  <TestInfo>
+    <name>framework/ROM/TimeSeries/ARMA.PickledSeed</name>
+    <author>Claude Code</author>
+    <created>2026-12-23</created>
+    <classesTested>Models.ROM, SupervisedLearning.ARMA</classesTested>
+    <description>
+      Tests that the seed node of a pickledROM reseeds the loaded ARMA. An ARMA is trained with
+      reseedCopies True and pickled. The pickled ARMA is loaded with a seed and sampled twice.
+      The two histories are compared with gold files. Without the seed, each load of the pickle
+      gives different histories.
+    </description>
+  </TestInfo>
+
+  <RunInfo>
+    <WorkingDir>PickledSeed</WorkingDir>
+    <Sequence>read, train, pickle, load, sample, print</Sequence>
+    <batchSize>1</batchSize>
+    <globalSeed>5489</globalSeed>
+  </RunInfo>
+
+  <Files>
+    <Input name="rawDataFile">../Multicycle/dataSet.csv</Input>
+    <Input name="pk">arma.pk</Input>
+  </Files>
+
+  <Steps>
+    <IOStep name="read">
+      <Input class="Files" type="">rawDataFile</Input>
+      <Output class="DataObjects" type="HistorySet">rawData</Output>
+    </IOStep>
+    <RomTrainer name="train">
+      <Input class="DataObjects" type="HistorySet">rawData</Input>
+      <Output class="Models" type="ROM">arma</Output>
+    </RomTrainer>
+    <IOStep name="pickle">
+      <Input class="Models" type="ROM">arma</Input>
+      <Output class="Files" type="">pk</Output>
+    </IOStep>
+    <IOStep name="load">
+      <Input class="Files" type="">pk</Input>
+      <Output class="Models" type="ROM">loadedArma</Output>
+    </IOStep>
+    <MultiRun name="sample">
+      <Input class="DataObjects" type="PointSet">dataIn</Input>
+      <Model class="Models" type="ROM">loadedArma</Model>
+      <Sampler class="Samplers" type="MonteCarlo">mc</Sampler>
+      <Output class="DataObjects" type="HistorySet">samples</Output>
+    </MultiRun>
+    <IOStep name="print">
+      <Input class="DataObjects" type="HistorySet">samples</Input>
+      <Output class="OutStreams" type="Print">samples</Output>
+    </IOStep>
+  </Steps>
+
+  <Models>
+    <ROM name="arma" subType="ARMA">
+      <Target>Speed,Time</Target>
+      <Features>scaling</Features>
+      <pivotParameter>Time</pivotParameter>
+      <Fourier>100, 5</Fourier>
+      <P>0</P>
+      <Q>0</Q>
+      <seed>42</seed>
+      <reseedCopies>True</reseedCopies>
+    </ROM>
+    <ROM name="loadedArma" subType="pickledROM">
+      <seed>1234</seed>
+    </ROM>
+  </Models>
+
+  <Samplers>
+    <MonteCarlo name="mc">
+      <samplerInit>
+        <limit>2</limit>
+        <initialSeed>42</initialSeed>
+      </samplerInit>
+      <constant name="scaling">1.0</constant>
+    </MonteCarlo>
+  </Samplers>
+
+  <DataObjects>
+    <PointSet name="dataIn">
+      <Input>scaling</Input>
+      <Output>OutputPlaceHolder</Output>
+    </PointSet>
+    <HistorySet name="rawData">
+      <Input>scaling</Input>
+      <Output>Speed,Time</Output>
+      <options>
+        <pivotParameter>Time</pivotParameter>
+      </options>
+    </HistorySet>
+    <HistorySet name="samples">
+      <Input>scaling</Input>
+      <Output>Speed,Time</Output>
+      <options>
+        <pivotParameter>Time</pivotParameter>
+      </options>
+    </HistorySet>
+  </DataObjects>
+
+  <OutStreams>
+    <Print name="samples">
+      <type>csv</type>
+      <source>samples</source>
+    </Print>
+  </OutStreams>
+</Simulation>

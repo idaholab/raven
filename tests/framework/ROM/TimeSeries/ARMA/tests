@@ -267,6 +267,16 @@
     [../]
   [../]
 
+  [./PickledSeed]
+    type = 'RavenFramework'
+    input = 'pickled_seed.xml'
+    [./samples]
+      type = OrderedCSV
+      output = 'PickledSeed/samples_0.csv PickledSeed/samples_1.csv'
+      rel_err = 1e-3
+    [../]
+  [../]
+
   [./Peaks]
     type = 'RavenFramework'
     input = 'peaks.xml'

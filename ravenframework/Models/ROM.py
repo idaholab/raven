@@ -258,6 +258,9 @@ class ROM(Dummy):
     # if working with a pickled ROM, send along that information
     if self.subType == 'pickledROM':
       self.pickled = True
+      seedNode = paramInput.findFirst('seed')
+      if seedNode is not None:
+        self.seed = seedNode.value
 
     pivot = paramInput.findFirst('pivotParameter')
     if pivot is not None:
