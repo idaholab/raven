@@ -35,9 +35,10 @@ from .Optimizer import Optimizer
 # Internal Modules End------------------------------------------------------------------------------
 
 # Cap on the number of evaluated-point entries kept for deduplication. Without a cap, in-memory
-# usage grows with total run length (every evaluated point is kept forever). Oldest entries are evicted first; an evicted point is simply
-# no longer recognized as a duplicate and gets re-evaluated, which is correct (if wasteful) rather
-# than the alternative of matching it as a duplicate but having no cached result to replay.
+# usage grows with total run length (every evaluated point is kept forever). Oldest entries are
+# evicted first; an evicted point is simply no longer recognized as a duplicate and gets
+# re-evaluated, which is correct (if wasteful) rather than the alternative of matching it as a
+# duplicate but having no cached result to replay.
 _MAX_DEDUP_CACHE_SIZE = 5000
 
 class RavenSampled(Optimizer):

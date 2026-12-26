@@ -488,7 +488,7 @@ class MultiRun(SingleRun):
     if old.get('step') != header['step']:
       self.raiseAnError(ckpt.CheckpointMismatch, f'Checkpoint "{path}" was written by step "{old.get("step")}", '
                                                  f'not by step "{header["step"]}".')
-    for key in ('class', 'name', 'variables', 'objectives', 'minMax'):
+    for key in ('class', 'variables', 'objectives', 'minMax'):
       recorded = old.get('optimizer', {}).get(key)
       current = header['optimizer'][key]
       if recorded != current:
