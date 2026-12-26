@@ -179,6 +179,8 @@ def sbxCrossover(parents, **kwargs):
           crossoverProb, float, probability that crossover occurs for a parent pair (default 0.9 if None).
           distDict, dict, distribution per gene, used to obtain decision-variable bounds.
           eta, float, SBX distribution index (default 15.0).
+          probVar, float, probability that each gene of a crossed pair is recombined (default 1.0, every
+            gene). Deb's reference SBX, and pymoo, use 0.5; it matters for problems with many variables.
           variables, list, variable names.
     @ Out, children, xr.DataArray, children resulting from the crossover (2*comb(nParents,2) x nGenes).
   """
@@ -189,6 +191,7 @@ def sbxCrossover(parents, **kwargs):
   if crossoverProb is None:
     crossoverProb = 0.9
   eta = float(kwargs.get('eta', 15.0))
+  probVar = float(kwargs.get('probVar', 1.0))
   children = xr.DataArray(np.zeros((int(2 * comb(nParents, 2)), nGenes)),
                           dims=['chromosome', 'Gene'],
                           coords={'chromosome': np.arange(int(2 * comb(nParents, 2))),
@@ -206,6 +209,8 @@ def sbxCrossover(parents, **kwargs):
         x2 = float(p2[g])
         if abs(x1 - x2) < 1e-14:
           continue  # identical genes -> nothing to recombine
+        if probVar < 1.0 and float(randomUtils.random(dim=1, samples=1)) > probVar:
+          continue  # this gene is passed on unchanged (Deb's per-variable crossover probability)
         xl, xu = gaUtils.finiteGeneBounds(distDict.get(geneNames[g]), x1, x2)
         y1, y2 = (x1, x2) if x1 < x2 else (x2, x1)
         rand = float(randomUtils.random(dim=1, samples=1))

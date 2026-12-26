@@ -198,10 +198,59 @@ def rankSelection(population,**kwargs):
 
   return selectedParent
 
+def randomMating(population, **kwargs):
+  """
+    Random mating: every parent slot is filled by a member drawn uniformly at random (with
+    replacement) from the population. NSGA-III uses it because diversity is maintained by the
+    reference-point survival step, so mating needs no selection pressure (Deb & Jain 2014,
+    footnote 3: "no tournament selection is used in NSGA-III"). Draws go through randomUtils so the
+    run's seed controls them.
+    @ In, population, xr.DataArray, candidate parents, population.values.shape = populationSize x nGenes
+    @ In, kwargs, dict, parameters; uses nParents (int), variables (list) and balanced (bool, optional:
+      draw parents from random permutations of the population, so each member is a parent equally
+      often); the rest is ignored
+    @ Out, selectedParents, xr.DataArray, selected parents, shape nParents x nGenes
+  """
+  nParents = kwargs['nParents']
+  popSize = population.sizes['chromosome']
+  if popSize < 1 and nParents > 0:
+    mh.error('parentSelectors', ValueError, 'Random mating needs a non-empty population')
+  selectedParent = xr.DataArray(np.zeros((nParents, np.shape(population.values)[1])),
+                                dims=['chromosome', 'Gene'],
+                                coords={'chromosome': np.arange(nParents),
+                                        'Gene': kwargs['variables']})
+  if kwargs.get('balanced', False):
+    # every member is a parent once per pass over a random permutation (as pymoo and Deb's code do),
+    # so no member is left out of a generation's mating by chance
+    order = []
+    while len(order) < nParents:
+      order.extend(_randomPermutation(popSize))
+    picks = order[:nParents]
+  else:
+    picks = [int(randomUtils.randomIntegers(0, popSize - 1, None)) for _ in range(nParents)]
+  for i, idx in enumerate(picks):
+    selectedParent[i, :] = population.values[idx, :]
+  return selectedParent
+
+
+def _randomPermutation(n):
+  """
+    A random permutation of range(n) drawn through randomUtils (Fisher-Yates), so the run's seed
+    controls it.
+    @ In, n, int, length
+    @ Out, perm, list, the permutation
+  """
+  perm = list(range(n))
+  for i in range(n - 1, 0, -1):
+    j = int(randomUtils.randomIntegers(0, i, None))
+    perm[i], perm[j] = perm[j], perm[i]
+  return perm
+
 __parentSelectors = {}
 __parentSelectors['rouletteWheel'] = rouletteWheel
 __parentSelectors['rankSelection'] = rankSelection
 __parentSelectors['tournamentSelection'] = tournamentSelection
+__parentSelectors['randomMating'] = randomMating
 
 def returnInstance(cls, name):
   """
