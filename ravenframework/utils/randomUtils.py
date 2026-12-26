@@ -21,6 +21,8 @@
 from __future__ import division, print_function, unicode_literals, absolute_import
 import sys
 import math
+import hashlib
+import random as pyRandom
 import threading
 from collections import deque, defaultdict
 import numpy as np
@@ -501,6 +503,107 @@ def newRNG(env=None):
   elif env == 'numpy':
     engine = NumpyRNG()
   return engine
+
+def _encodeStateArrays(obj):
+  """
+    Converts the numpy arrays in a bit-generator state dict to JSON-serializable lists.
+    @ In, obj, object, state (or part of it)
+    @ Out, obj, object, JSON-serializable state
+  """
+  if isinstance(obj, np.ndarray):
+    return {'__ndarray__': obj.dtype.str, 'data': obj.tolist()}
+  if isinstance(obj, dict):
+    return dict((key, _encodeStateArrays(val)) for key, val in obj.items())
+  if isinstance(obj, np.generic):
+    return obj.item()
+  return obj
+
+def _decodeStateArrays(obj):
+  """
+    Inverse of _encodeStateArrays.
+    @ In, obj, object, JSON-serializable state (or part of it)
+    @ Out, obj, object, state with numpy arrays
+  """
+  if isinstance(obj, dict):
+    if '__ndarray__' in obj:
+      return np.array(obj['data'], dtype=np.dtype(obj['__ndarray__']))
+    return dict((key, _decodeStateArrays(val)) for key, val in obj.items())
+  return obj
+
+def getFullState(engine=None):
+  """
+    Captures the full state of every process-wide random stream that RAVEN code can draw from: the
+    RAVEN engine (numpy or crow), its cached Box-Muller normals, numpy's legacy global generator
+    (used, for example, by scikit-learn when no random_state is given) and Python's random module.
+    Restoring this state with setFullState makes every later draw repeat exactly.
+    @ In, engine, NumpyRNG or CrowRNG, optional, engine to capture (default: the global engine)
+    @ Out, state, dict, JSON-serializable state
+  """
+  eng = getEngine(engine)
+  if isinstance(eng, NumpyRNG):
+    core = {'bitGenerator': _encodeStateArrays(eng._engine.bit_generator.state)}
+  else:
+    core = {'count': int(eng.getRNGState())}
+  legacy = np.random.get_state()
+  pyState = pyRandom.getstate()
+  state = {'engine': type(eng).__name__,
+           'seed': eng._seed,
+           'core': core,
+           'boxMuller': [float(val) for val in boxMullerGen.queue[eng]],
+           'numpyLegacy': [legacy[0], legacy[1].tolist(), int(legacy[2]), int(legacy[3]), float(legacy[4])],
+           'python': [pyState[0], list(pyState[1]), pyState[2]]}
+  return state
+
+def setFullState(state, engine=None):
+  """
+    Restores a state captured by getFullState.
+    @ In, state, dict, state from getFullState
+    @ In, engine, NumpyRNG or CrowRNG, optional, engine to restore (default: the global engine)
+    @ Out, None
+  """
+  eng = getEngine(engine)
+  if type(eng).__name__ != state['engine']:
+    raise TypeError(f'Cannot restore a random state of a "{state["engine"]}" engine into a "{type(eng).__name__}" engine!')
+  if isinstance(eng, NumpyRNG):
+    eng._seed = state['seed']
+    eng._engine.bit_generator.state = _decodeStateArrays(state['core']['bitGenerator'])
+  else:
+    eng.seed(state['seed'])
+    eng.forwardSeed(state['core']['count'])
+  queue = boxMullerGen.queue[eng]
+  queue.clear()
+  queue.extend(state['boxMuller'])
+  legacy = state['numpyLegacy']
+  np.random.set_state((legacy[0], np.array(legacy[1], dtype=np.uint32), legacy[2], legacy[3], legacy[4]))
+  pyState = state['python']
+  pyRandom.setstate((pyState[0], tuple(pyState[1]), pyState[2]))
+
+def stateDigest(engine=None):
+  """
+    Short fingerprint of the full random state (see getFullState); two equal digests mean the same
+    future draws. Cheap enough to take at every event of a run.
+    @ In, engine, NumpyRNG or CrowRNG, optional, engine to fingerprint (default: the global engine)
+    @ Out, digest, str, hexadecimal fingerprint
+  """
+  eng = getEngine(engine)
+  hasher = hashlib.sha256()
+  hasher.update(f'{type(eng).__name__}|{eng._seed!r}|'.encode())
+  if isinstance(eng, NumpyRNG):
+    bitState = eng._engine.bit_generator.state
+    hasher.update(repr(sorted((key, val) for key, val in bitState.items() if key != 'state')).encode())
+    for key, val in sorted(bitState['state'].items()):
+      hasher.update(key.encode())
+      hasher.update(val.tobytes() if isinstance(val, np.ndarray) else repr(val).encode())
+  else:
+    hasher.update(repr(int(eng.getRNGState())).encode())
+  hasher.update(np.asarray(boxMullerGen.queue[eng], dtype=float).tobytes())
+  legacy = np.random.get_state()
+  hasher.update(legacy[1].tobytes())
+  hasher.update(repr(legacy[2:]).encode())
+  pyState = pyRandom.getstate()
+  hasher.update(np.asarray(pyState[1], dtype=np.uint64).tobytes())
+  hasher.update(repr(pyState[2]).encode())
+  return hasher.hexdigest()[:32]
 
 ### internal utilities ###
 
