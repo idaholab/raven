@@ -15,14 +15,16 @@
   Checkpoint journal of a MultiRun step.
 
   A checkpoint is the history of the step: every submission the optimizer made (S records), every
-  collection of finished runs with the evaluations the model returned (C records) and the end of the
-  step (E record). To resume, the step runs the same input again and sends the recorded events
+  finished member of a batch with the evaluation the model returned (J records, written as each member
+  finishes, so that an interrupted batch keeps its finished members), every collection of finished runs
+  (C records: the evaluations of single runs, the order in which a batch's recorded members were
+  collected) and the end of the step (E record). To resume, the step runs the same input again and sends the recorded events
   through the same code as a live run, serving each evaluation from the journal instead of running
   the model, and checks that every regenerated submission equals the recorded one. Nothing about the
   optimizer itself is stored, so every optimizer, operator and plugin is covered without any code of
   its own.
 
-  File layout (format 1):
+  File layout (format 1.1; the minor version added the J records):
     b'RAVEN-CHECKPOINT 1\n'                  magic and format major version
     header JSON (indented text), b'\n\0'      readable with `head`
     records: [kind:1][length:8 LE][crc32:4 LE][zlib-compressed JSON payload], appended, never rewritten
@@ -44,10 +46,10 @@ from . import randomUtils
 
 MAGIC = b'RAVEN-CHECKPOINT '
 FORMAT_MAJOR = 1
-FORMAT_MINOR = 0
+FORMAT_MINOR = 1
 HEADER_END = b'\n\0'
 HDF5_SIGNATURE = b'\x89HDF\r\n\x1a\n'
-RECORD_KINDS = (b'S', b'C', b'E')
+RECORD_KINDS = (b'S', b'J', b'C', b'E')
 _FRAME = 13           # kind (1) + payload length (8) + crc32 (4)
 _SYNC_INTERVAL = 1.0  # seconds between fsync calls while running
 ABORT_ENV = 'RAVEN_CHECKPOINT_ABORT_AFTER'  # test hook: exit right after this many records are written
@@ -241,6 +243,16 @@ def memberKey(member):
   text = json.dumps(_canonical(dict(member.get('SampledVars', {}))), allow_nan=True) + _infoDigest(member)
   return hashlib.sha256(text.encode()).hexdigest()[:16]
 
+def varsKey(member):
+  """
+    Key of the sampled values of one run only. Within a batch of an optimizer the other metadata of a
+    run follows from its sampled values, so two members with equal keys are interchangeable.
+    @ In, member, dict, inputInfo of one run (or the metadata of its finished job)
+    @ Out, key, str, hexadecimal key
+  """
+  text = json.dumps(_canonical(dict(member.get('SampledVars', {}))), allow_nan=True)
+  return hashlib.sha256(text.encode()).hexdigest()[:16]
+
 def submissionPayload(info, restartHit):
   """
     Builds the payload of an S record from the inputInfo the sampler produced.
@@ -291,26 +303,112 @@ def compareSubmission(payload, info):
   return None
 
 #
-# Collections
+# Finished runs and collections
 #
+def _jobEntry(job):
+  """
+    Recorded form of one finished job: identity, return code and the evaluation the model returned.
+    @ In, job, Runner, finished job
+    @ Out, entry, dict, JSON-serializable entry
+  """
+  lossy = []
+  metadata = job.getMetadata() or {}
+  evaluation = job.getEvaluation() if job.getReturnCode() == 0 else None
+  entry = {'id': job.identifier, 'prefix': str(metadata.get('prefix', job.identifier)), 'key': memberKey(metadata),
+           'rc': int(job.getReturnCode()), 'eval': encodeValue(evaluation, lossy, 'evaluation')}
+  if lossy:
+    entry['lossy'] = lossy
+  return entry
+
+def memberPayload(job, run):
+  """
+    Builds the payload of a J record: one finished member of a batch, recorded when the step first
+    sees it finished, before its batch is complete.
+    @ In, job, Runner, the finished member
+    @ In, run, int, index of the member in the batch as the optimizer submitted it
+    @ Out, payload, dict, J record payload
+  """
+  payload = _jobEntry(job)
+  payload['group'] = str(job.groupId)
+  payload['run'] = int(run)
+  return payload
+
 def collectionPayload(jobs, isBatch):
   """
-    Builds the payload of a C record from finished jobs, before the step processes them.
+    Builds the payload of a C record from finished jobs, before the step processes them. A single run
+    carries its evaluation; the members of a batch carry only their index in the batch, in the order
+    the step received them, since their evaluations are in their J records.
     @ In, jobs, list(Runner), finished job(s), in the order the step received them
-    @ In, isBatch, bool, True if the jobs are one finished batch
+    @ In, isBatch, bool, True if the jobs are one finished batch (each has its journalRun index)
     @ Out, payload, dict, C record payload (without the cancel list and random state)
   """
-  records = []
-  for job in jobs:
-    lossy = []
-    metadata = job.getMetadata() or {}
-    evaluation = job.getEvaluation() if job.getReturnCode() == 0 else None
-    entry = {'id': job.identifier, 'prefix': str(metadata.get('prefix', job.identifier)), 'key': memberKey(metadata),
-             'rc': int(job.getReturnCode()), 'eval': encodeValue(evaluation, lossy, 'evaluation')}
-    if lossy:
-      entry['lossy'] = lossy
-    records.append(entry)
-  return {'batch': bool(isBatch), 'jobs': records}
+  if not isBatch:
+    return {'batch': False, 'jobs': [_jobEntry(job) for job in jobs]}
+  records = [{'id': job.identifier, 'run': int(job.journalRun), 'rc': int(job.getReturnCode())} for job in jobs]
+  return {'batch': True, 'group': str(jobs[0].groupId), 'jobs': records}
+
+class FinishedMembers:
+  """
+    Replay side of the J records: the finished members of each batch that has not been collected yet,
+    in the order they were recorded. A member recorded twice is refused, so no evaluation is counted
+    twice; a member whose record was lost (torn last record, or a stop between two member records) is
+    simply not here, and the step runs it again.
+  """
+  def __init__(self):
+    """
+      Constructor.
+      @ In, None
+      @ Out, None
+    """
+    self._groups = {}  # group -> {run index: J payload}, in recording order
+
+  def add(self, payload):
+    """
+      Adds one recorded member.
+      @ In, payload, dict, J record payload
+      @ Out, None
+    """
+    group = self._groups.setdefault(payload['group'], {})
+    if payload['run'] in group:
+      raise CheckpointDiverged(f'run {payload["run"]} of batch "{payload["group"]}" is recorded as finished twice')
+    group[payload['run']] = payload
+
+  def collect(self, payload):
+    """
+      Takes the recorded members a C record of a batch collects, in its order.
+      @ In, payload, dict, C record payload of a batch
+      @ Out, members, list(dict), J payloads in collection order
+    """
+    group = self._groups.get(payload['group'], {})
+    members = []
+    for job in payload['jobs']:
+      member = group.pop(job['run'], None)
+      if member is None:
+        raise CheckpointDiverged(f'the recorded collection of batch "{payload["group"]}" includes run {job["run"]}, '
+                                 'which has no record of having finished')
+      if member['rc'] != job['rc']:
+        raise CheckpointDiverged(f'run {job["run"]} of batch "{payload["group"]}" finished with return code '
+                                 f'{member["rc"]} but was collected with return code {job["rc"]}')
+      members.append(member)
+    if not group:
+      self._groups.pop(payload['group'], None)
+    return members
+
+  def discard(self, group):
+    """
+      Forgets the recorded members of a batch (for example a cancelled one).
+      @ In, group, str, batch id
+      @ Out, None
+    """
+    self._groups.pop(group, None)
+
+  def pending(self):
+    """
+      The recorded members of batches that were not collected, in recording order.
+      @ In, None
+      @ Out, pending, dict, {group: [J payload]}
+    """
+    return dict((group, list(members.values())) for group, members in self._groups.items() if members)
 
 #
 # Header information
@@ -386,7 +484,7 @@ class CheckpointWriter:
   def append(self, kind, payload):
     """
       Appends one event record.
-      @ In, kind, bytes, b'S', b'C' or b'E'
+      @ In, kind, bytes, b'S', b'J', b'C' or b'E'
       @ In, payload, dict, event content (JSON-serializable)
       @ Out, None
     """

@@ -14,7 +14,9 @@
 """
   Unit tests of the optimizer checkpoint journal (utils/checkpointJournal.py) and of the full random
   state capture in randomUtils: exact value encoding, file format, torn last record, corruption,
-  format version, refusal of old restart files, atomic promotion, submission comparison.
+  format version, refusal of old restart files, atomic promotion, submission comparison, and the
+  records of finished batch members (torn member record, a stop between member records, a member
+  recorded twice).
 """
 import os
 import sys
@@ -226,7 +228,9 @@ with tempfile.TemporaryDirectory() as scratch:
               contains='checkpoint format 2, this RAVEN reads format 1')
   # a higher minor version is read
   with open(path, 'wb') as handle:
-    handle.write(data.replace(b'"format": "1.0"', b'"format": "1.9"', 1))
+    current = f'"format": "{ckpt.FORMAT_MAJOR}.{ckpt.FORMAT_MINOR}"'.encode()
+    checkTrue('the header records the format version', current in data)
+    handle.write(data.replace(current, f'"format": "{ckpt.FORMAT_MAJOR}.{ckpt.FORMAT_MINOR + 8}"'.encode(), 1))
   checkTrue('a higher format minor is accepted', len(ckpt.CheckpointReader(path)) == 4)
   # not a checkpoint
   with open(path, 'wb') as handle:
@@ -286,6 +290,128 @@ checkTrue('batch: members sharing a prefix have different keys',
 shorter = {'batchMode': True, 'batchInfo': dict(batch['batchInfo'], batchRealizations=batch['batchInfo']['batchRealizations'][:1])}
 checkTrue('batch: a different population size is reported', 'number of runs' in ckpt.compareSubmission(payload, shorter))
 
+###################################
+# 6. finished members of a batch #
+###################################
+class FakeJob:
+  """
+    Minimal finished runner for the member records.
+  """
+  def __init__(self, member, value, returnCode=0):
+    """
+      Constructor.
+      @ In, member, dict, inputInfo of the run
+      @ In, value, float, model output
+      @ In, returnCode, int, optional, return code
+      @ Out, None
+    """
+    self.identifier = member['prefix']
+    self.groupId = 'gen_1'
+    self._metadata = member
+    self._evaluation = {'x': np.array([member['SampledVars']['x']]), 'ans': np.array([value])}
+    self._returnCode = returnCode
+
+  def getMetadata(self):
+    """
+      Metadata of the run.
+      @ In, None
+      @ Out, metadata, dict, metadata
+    """
+    return self._metadata
+
+  def getEvaluation(self):
+    """
+      Evaluation of the run.
+      @ In, None
+      @ Out, evaluation, dict, evaluation
+    """
+    return self._evaluation
+
+  def getReturnCode(self):
+    """
+      Return code of the run.
+      @ In, None
+      @ Out, returnCode, int, return code
+    """
+    return self._returnCode
+
+members = [dict(info, prefix='1', batchId=1, SampledVars={'x': 0.1 * i, 'y': 1.0}) for i in range(4)]
+jobs = [FakeJob(member, 1.0 / (i + 3)) for i, member in enumerate(members)]
+finishOrder = [2, 0, 3, 1]
+memberPayloads = [json.loads(json.dumps(ckpt.memberPayload(jobs[run], run))) for run in finishOrder]
+checkTrue('member record: batch, index in the batch and exact evaluation',
+          memberPayloads[0]['group'] == 'gen_1' and memberPayloads[0]['run'] == 2 and
+          sameValue(ckpt.decodeValue(memberPayloads[0]['eval']), jobs[2].getEvaluation()))
+for job, run in zip([jobs[run] for run in finishOrder], finishOrder):
+  job.journalRun = run
+collection = json.loads(json.dumps(ckpt.collectionPayload([jobs[run] for run in finishOrder], True)))
+checkTrue('batch collection: members in the order received, without their evaluations',
+          [job['run'] for job in collection['jobs']] == finishOrder and all('eval' not in job for job in collection['jobs']))
+single = ckpt.collectionPayload([jobs[0]], False)
+checkTrue('single collection: carries its evaluation', 'eval' in single['jobs'][0] and not single['batch'])
+ledger = ckpt.FinishedMembers()
+for payload in memberPayloads:
+  ledger.add(dict(payload))
+checkTrue('all members recorded: collected in the recorded order',
+          [member['run'] for member in ledger.collect(collection)] == finishOrder and not ledger.pending())
+# a member recorded twice is refused, so no evaluation counts twice
+ledger = ckpt.FinishedMembers()
+ledger.add(dict(memberPayloads[0]))
+checkRaises('a member recorded twice is refused', ckpt.CheckpointDiverged, ledger.add, dict(memberPayloads[0]),
+            contains='recorded as finished twice')
+# a collection that names a member with no record, or a different return code
+ledger = ckpt.FinishedMembers()
+for payload in memberPayloads[:3]:
+  ledger.add(dict(payload))
+checkRaises('a collected member without a member record is refused', ckpt.CheckpointDiverged, ledger.collect, collection,
+            contains='no record of having finished')
+ledger = ckpt.FinishedMembers()
+for payload in memberPayloads:
+  ledger.add(dict(payload, rc=1) if payload['run'] == 3 else dict(payload))
+checkRaises('a collected member with another return code is refused', ckpt.CheckpointDiverged, ledger.collect, collection,
+            contains='return code')
+
+with tempfile.TemporaryDirectory() as scratch:
+  path = os.path.join(scratch, 'members.ravenckpt')
+  writer = ckpt.CheckpointWriter(path, {'step': 'unit'})
+  writer.promote()
+  writer.append(b'S', ckpt.submissionPayload({'batchMode': True, 'batchInfo': {'nRuns': 4, 'batchId': 'gen_1',
+                                                                              'batchRealizations': members}}, False))
+  for payload in memberPayloads[:3]:
+    writer.append(b'J', payload)
+  writer.close()
+  with open(path, 'rb') as handle:
+    data = handle.read()
+  reader = ckpt.CheckpointReader(path)
+  checkTrue('member records are read back', [reader.record(i)[0] for i in range(len(reader))] == ['S', 'J', 'J', 'J'])
+
+  def recordedMembers(journal):
+    """
+      Replays the member records of a journal into a FinishedMembers ledger.
+      @ In, journal, CheckpointReader, journal
+      @ Out, pending, dict, pending members per batch
+    """
+    recorded = ckpt.FinishedMembers()
+    for index in range(len(journal)):
+      kind, payload = journal.record(index)
+      if kind == 'J':
+        recorded.add(payload)
+    return recorded.pending()
+
+  # a stop between two member records: the members recorded so far are kept, the others run again
+  pending = recordedMembers(reader)
+  checkTrue('a stop between member records keeps the recorded members, in their order',
+            [member['run'] for member in pending['gen_1']] == finishOrder[:3])
+  # a torn last member record, cut at every byte: that member is dropped (it runs again), none is doubled
+  lastStart = len(data) - len(reader.raw(3)[1]) - 13
+  tornOk = True
+  for cut in range(lastStart + 1, len(data)):
+    with open(path, 'wb') as handle:
+      handle.write(data[:cut])
+    pending = recordedMembers(ckpt.CheckpointReader(path))
+    tornOk = tornOk and [member['run'] for member in pending['gen_1']] == finishOrder[:2]
+  checkTrue('a torn last member record (cut at any byte) drops only that member', tornOk)
+
 print(results)
 sys.exit(results['fail'])
 
@@ -299,8 +425,10 @@ sys.exit(results['fail'])
       Unit tests of the optimizer checkpoint journal: exact (bit-for-bit) encoding of evaluations,
       plain-text header, torn last record dropped at any byte, CRC corruption detected with its offset,
       unknown format major refused, old HDF5 restart files refused, atomic promotion keeping the
-      previous checkpoint as .prev, comparison of regenerated submissions, and the capture and restore
-      of the full random state (RAVEN engine, Box-Muller queue, numpy legacy and Python random).
+      previous checkpoint as .prev, comparison of regenerated submissions, the capture and restore
+      of the full random state (RAVEN engine, Box-Muller queue, numpy legacy and Python random), and
+      the records of finished batch members (torn member record at any byte, a stop between member
+      records, a member recorded twice, a collection naming a member without a record).
     </description>
   </TestInfo>
 """

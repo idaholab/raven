@@ -57,6 +57,9 @@ class MultiRun(SingleRun):
     self._journal = None                # CheckpointWriter recording this step, if the sampler asked for a checkpoint
     self._replay = None                 # CheckpointReader of the checkpoint to resume from, if any
     self._rngTracker = None             # RandomStateTracker for the checkpoint records
+    self._liveBatches = {}              # batch id -> members of a batch in flight, to record each one as it finishes
+    self._salvaged = {}                 # batch id -> recorded members of a resumed batch whose other members run again
+    self._salvagedReady = []            # resumed batches whose members had all finished, to collect first
 
   def _localInputAndCheckParam(self, paramInput):
     """
@@ -169,7 +172,14 @@ class MultiRun(SingleRun):
     # run step loop
     while True:
       # collect finished jobs
-      finishedJobs = jobHandler.getFinished()
+      if self._journal is None:
+        finishedJobs = jobHandler.getFinished()
+      else:
+        # record each finished member of a batch as it finishes, so that a resume keeps it
+        finishedJobs = jobHandler.getFinished(memberFinished=self._recordMember)
+        if self._salvagedReady:
+          finishedJobs = self._salvagedReady + finishedJobs
+          self._salvagedReady = []
 
       for finishedJobObjs in finishedJobs:
         # NOTE: HERE WE RETRIEVE THE JOBS. IF BATCHING, THE ELEMENT IN finishedJobs is a LIST
@@ -177,6 +187,9 @@ class MultiRun(SingleRun):
         #           in case of BATCHING, the finalizeActualSampling method MUST BE called ONCE/BATCH
         #           otherwise, the finalizeActualSampling method MUST BE called ONCE/job
         isBatch = isinstance(finishedJobObjs, list)
+        if isBatch and self._salvaged:
+          # a resumed batch: the members recorded before the interruption first, in their recorded order
+          finishedJobObjs = self._salvaged.pop(str(finishedJobObjs[0].groupId), []) + finishedJobObjs
         if self._journal is not None:
           rngFields = self._rngTracker.before()
           # record the evaluations as the model returned them, before any output collection edits them
@@ -192,6 +205,8 @@ class MultiRun(SingleRun):
           payload.update(rngFields)
           self._journal.append(b'C', payload)
           self._rngTracker.after()
+          if isBatch:
+            self._liveBatches.pop(str(finishedJobObjs[0].groupId), None)
         jobHandler.terminateJobs(toEnd)
 
         # add new jobs, for DET-type samplers
@@ -374,8 +389,67 @@ class MultiRun(SingleRun):
       self._rngTracker.after()
     if newInput is None:
       return False
+    if self._journal is not None and kwargs.get('batchMode', False):
+      self._registerLiveBatch(kwargs)
     model.submit(newInput, sampler.type, jobHandler, **kwargs)
     return True
+
+  def _registerLiveBatch(self, kwargs, positions=None):
+    """
+      Registers a batch about to be submitted, so that each member is recorded as it finishes.
+      @ In, kwargs, dict, the inputInfo passed to model.submit (its members are the objects the model uses)
+      @ In, positions, list(int), optional, index of each member in the batch the optimizer submitted
+        (a resumed batch submits only the members that had not finished); default: all, in order
+      @ Out, None
+    """
+    members = kwargs['batchInfo']['batchRealizations']
+    self._liveBatches[str(kwargs['batchInfo']['batchId'])] = {
+        'members': members,
+        # the models' runners share these objects, which identifies a finished member exactly
+        'sampled': [member.get('SampledVars') for member in members],
+        'positions': list(range(len(members))) if positions is None else list(positions),
+        'reported': set()}
+
+  def _recordMember(self, job):
+    """
+      Records a finished member of a batch (JobHandler.getFinished callback), before its batch is
+      complete, so that a resumed run reuses it instead of running it again.
+      @ In, job, Runner, the finished member
+      @ Out, None
+    """
+    batch = self._liveBatches.get(str(job.groupId))
+    if batch is None:
+      return
+    index = self._memberIndex(batch, job)
+    batch['reported'].add(index)
+    job.journalRun = batch['positions'][index]
+    self._journal.append(b'J', ckpt.memberPayload(job, job.journalRun))
+
+  @staticmethod
+  def _memberIndex(batch, job):
+    """
+      Finds which submitted member of a batch a finished job is.
+      @ In, batch, dict, registered batch (see _registerLiveBatch)
+      @ In, job, Runner, the finished member
+      @ Out, index, int, index of the member in the submitted batch
+    """
+    metadata = job.getMetadata() or {}
+    free = [index for index in range(len(batch['members'])) if index not in batch['reported']]
+    sampled = metadata.get('SampledVars')
+    for index in free:
+      if batch['sampled'][index] is sampled:
+        return index
+    # models that copy the sampled values: the run number within the batch, else the sampled values
+    # (members with equal sampled values are interchangeable)
+    batchRun = metadata.get('batchRun')
+    for index in free:
+      if batchRun is not None and batch['members'][index].get('batchRun') == batchRun:
+        return index
+    key = ckpt.varsKey(metadata)
+    for index in free:
+      if ckpt.varsKey(batch['members'][index]) == key:
+        return index
+    return free[0]
 
   def _findANewInputToRun(self, sampler, model, inputs, outputs, jobHandler, replay=False):
     """
@@ -426,6 +500,9 @@ class MultiRun(SingleRun):
     self._journal = None
     self._replay = None
     self._rngTracker = None
+    self._liveBatches = {}
+    self._salvaged = {}
+    self._salvagedReady = []
     sampler = inDictionary[self.samplerType]
     settings = sampler.getCheckpointSettings() if hasattr(sampler, 'getCheckpointSettings') else None
     if settings is None:
@@ -567,7 +644,9 @@ class MultiRun(SingleRun):
     sampler    = inDictionary[self.samplerType]
     reader = self._replay
     submissions = []          # per replayed S record: the regenerated input, its kwargs and its runs
-    open_ = OrderedDict()     # (submission, run) -> (prefix, key) of runs submitted and not yet collected
+    open_ = OrderedDict()     # (submission, run) -> (prefix, key) of runs submitted and not yet finished
+    batches = {}              # batch id -> index of the submission of that batch
+    finished = ckpt.FinishedMembers()  # recorded members (J records) of batches not collected yet
     cancelled = set()
     replayedRuns = 0
     stoppedAt = None
@@ -597,6 +676,27 @@ class MultiRun(SingleRun):
             fallback = slot
       return fallback
 
+    def serve(job, slot, prefixKey, batch):
+      """
+        Builds the runner that serves a recorded evaluation.
+        @ In, job, dict, recorded job (C entry or J payload)
+        @ In, slot, tuple, (submission, run) index
+        @ In, prefixKey, tuple, (prefix, key) of the run, to reopen it if it failed
+        @ In, batch, bool, True if the run is a member of a batch
+        @ Out, runner, JournalRunner, the runner
+      """
+      submission = submissions[slot[0]]
+      if job.get('lossy'):
+        self._checkLossy(job, outputs, sampler)
+      runner = JournalRunner(ckpt.decodeValue(job['eval']), job['rc'], identifier=job['id'],
+                             metadata=submission['members'][slot[1]])
+      runner.journalSlot = slot
+      runner.journalPrefixKey = prefixKey
+      if batch:
+        runner.groupId = submission['kwargs']['batchInfo']['batchId']
+        runner.journalRun = slot[1]
+      return runner
+
     for index in range(len(reader)):
       kind, payload = reader.record(index)
       if kind == 'S':
@@ -619,26 +719,38 @@ class MultiRun(SingleRun):
         subIndex = len(submissions) - 1
         for runIndex, member in enumerate(members):
           open_[(subIndex, runIndex)] = (str(member.get('prefix')), ckpt.memberKey(member))
+        if kwargs.get('batchMode', False) and 'batchInfo' in kwargs:
+          batches[str(kwargs['batchInfo']['batchId'])] = subIndex
         self._rngTracker.after()
+      elif kind == 'J':
+        # a member of a batch that finished; its batch is collected by a later C record, if any
+        slot = (batches.get(payload['group']), payload['run'])
+        if slot not in open_:
+          self._checkpointDiverged(index, f'the record of finished run {payload["run"]} of batch "{payload["group"]}" '
+                                          'matches no regenerated run still in flight (recorded twice?)', sampler)
+        payload['slot'] = slot
+        payload['prefixKey'] = open_.pop(slot)
+        try:
+          finished.add(payload)
+        except ckpt.CheckpointDiverged as err:
+          self._checkpointDiverged(index, str(err), sampler)
       elif kind == 'C':
         if not ckpt.RandomStateTracker.replay(payload):
           self._checkpointDiverged(index, 'the random-number state before this collection differs from the recorded one', sampler)
         runners = []
-        for job in payload['jobs']:
-          slot = take(job['prefix'], job['key'])
-          if slot is None:
-            self._checkpointDiverged(index, f'the recorded collection of run "{job["prefix"]}" has no regenerated submission', sampler)
-          prefixKey = open_.pop(slot)
-          submission = submissions[slot[0]]
-          if job.get('lossy'):
-            self._checkLossy(job, outputs, sampler)
-          runner = JournalRunner(ckpt.decodeValue(job['eval']), job['rc'], identifier=job['id'],
-                                 metadata=submission['members'][slot[1]])
-          runner.journalSlot = slot
-          runner.journalPrefixKey = prefixKey
-          if payload['batch']:
-            runner.groupId = submission['kwargs']['batchInfo']['batchId']
-          runners.append(runner)
+        if payload['batch']:
+          try:
+            members = finished.collect(payload)
+          except ckpt.CheckpointDiverged as err:
+            self._checkpointDiverged(index, str(err), sampler)
+          for member in members:
+            runners.append(serve(member, member['slot'], member['prefixKey'], True))
+        else:
+          for job in payload['jobs']:
+            slot = take(job['prefix'], job['key'])
+            if slot is None:
+              self._checkpointDiverged(index, f'the recorded collection of run "{job["prefix"]}" has no regenerated submission', sampler)
+            runners.append(serve(job, slot, open_.pop(slot), False))
         replayedRuns += len(runners)
         self._collectFinished(runners if payload['batch'] else runners[0], sampler, model, inputs, outputs, reopen)
         toEnd = list(sampler.getJobsToEnd(clear=True))
@@ -655,11 +767,23 @@ class MultiRun(SingleRun):
     if stoppedAt is not None:
       self.raiseAMessage(f'Under the current input the optimizer ends before record {stoppedAt} of the checkpoint; '
                          f'the remaining {len(reader) - stoppedAt} records are not used (they are kept in "{self._journal.path}.prev").')
+    # members of interrupted batches that had finished: served from the checkpoint with their batch
+    salvaged = OrderedDict()
+    for group, members in finished.pending().items():
+      subIndex = batches[group]
+      if str(submissions[subIndex]['members'][0].get('prefix')) not in cancelled:
+        salvaged[subIndex] = [serve(member, member['slot'], member['prefixKey'], True) for member in members]
     # submit again the runs that were in flight when the recorded run stopped
     inFlight = OrderedDict()
     for (subIndex, runIndex), (prefix, _) in open_.items():
       if prefix not in cancelled:
         inFlight.setdefault(subIndex, []).append(runIndex)
+    for subIndex, runners in salvaged.items():
+      if subIndex in inFlight:
+        self._salvaged[str(runners[0].groupId)] = runners
+      else:
+        # every member had finished: the batch is collected first by the step loop
+        self._salvagedReady.append(runners)
     for subIndex, runIndices in inFlight.items():
       submission = submissions[subIndex]
       kwargs = submission['kwargs']
@@ -670,10 +794,15 @@ class MultiRun(SingleRun):
         kwargs = dict(kwargs)
         members = [submission['members'][runIndex] for runIndex in runIndices]
         kwargs['batchInfo'] = dict(kwargs['batchInfo'], nRuns=len(members), batchRealizations=members)
-      model.submit(submission['input'], sampler.type, jobHandler, **copy.deepcopy(kwargs))
+      kwargs = copy.deepcopy(kwargs)
+      if kwargs.get('batchMode', False):
+        self._registerLiveBatch(kwargs, positions=runIndices)
+      model.submit(submission['input'], sampler.type, jobHandler, **kwargs)
     numInFlight = sum(len(runIndices) for runIndices in inFlight.values())
+    numSalvaged = sum(len(runners) for runners in salvaged.values())
     self.raiseAMessage(f'Replayed {numReplayed} checkpoint records ({replayedRuns} recorded evaluations, '
-                       f'the model was not run for them); {numInFlight} run(s) that were in flight are submitted again.')
+                       f'the model was not run for them); {numInFlight} run(s) that were in flight are submitted again'
+                       + (f', {numSalvaged} finished run(s) of interrupted batches are reused.' if numSalvaged else '.'))
     # the live loop asks for new runs right after each collection; the recorded run may have stopped
     # before (or while) doing so after its last collection
     if sampler.onlySampleAfterCollecting:
@@ -712,3 +841,6 @@ class MultiRun(SingleRun):
     self._journal = None
     self._replay = None
     self._rngTracker = None
+    self._liveBatches = {}
+    self._salvaged = {}
+    self._salvagedReady = []
