@@ -119,8 +119,9 @@ class DataSet(DataObject):
     if params is None: # -> grammar much?
       params = {}
     # TODO add option to skip parts of meta if user wants to
-    # remove already existing keys
-    keys = list(key for key in keys if key not in self.getVars()+self.indexes)
+    # remove already existing keys; sort the rest so the column order does not depend on the
+    # iteration order of a set of strings (which changes between runs with hash randomization)
+    keys = list(key for key in sorted(keys) if key not in self.getVars()+self.indexes)
     # if no new meta, move along
     if len(keys) == 0:
       # when re-running workflow, 'prefix' can be removed, make sure it is in _orderedVars
