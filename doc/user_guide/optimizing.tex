@@ -376,8 +376,8 @@ Add a \xmlNode{checkpoint} node to the optimizer:
     checkpoint file is kept as \texttt{<file>.prev}.  \xmlString{auto} resumes if the file exists and starts
     a new run otherwise.  \xmlString{yes} resumes, and the file must exist.
 \end{itemize}
-There is no write interval: every event is recorded when it happens, so an interruption loses at most the
-evaluations that were running at that moment.
+There is no write interval: every event is recorded when it happens, including each finished run of a
+batch, so an interruption loses at most the evaluations that were running at that moment.
 
 \xmlString{auto} suits batch-queue jobs: give the input \xmlString{auto} and resubmit the same job after a
 wall-time interruption; the first job starts the run and every later job continues it.
@@ -395,8 +395,16 @@ history, temperatures, trained models of the \xmlNode{BayesianOptimizer}) is reb
 itself, so nothing about it is stored in the file.
 
 The time to replay the recorded part is the optimizer's own overhead for it, without the model; it is small
-next to the model time of the runs that need restarts.  A partly finished batch (for example a generation of
-a genetic algorithm interrupted while some of its runs were done) is run again as a whole.
+next to the model time of the runs that need restarts.
+
+A batch that was partly finished at the interruption (for example a generation of a genetic algorithm,
+which is submitted as one batch, interrupted while some of its runs were done) is not run again as a whole.
+Each run of a batch is recorded as soon as the step sees it finished, before the rest of its batch.  On
+resume, the runs recorded as finished are taken from the checkpoint and only the others are submitted
+again; when they finish, the batch is collected with the recorded runs first, in their recorded order,
+followed by the new ones, as the uninterrupted run would have collected it.  A run is never counted twice:
+if the interruption came while a run was being recorded, or between the records of two runs, the runs
+without a complete record are simply run again.
 
 \subsubsection{What may change between the runs}
 A resume is accepted when the optimizer, under the current input and the current RAVEN version, makes
@@ -433,7 +441,8 @@ when resuming, the checkpoint provides the recorded evaluations.
 
 \subsubsection{Parallel runs}
 With \xmlNode{batchSize} larger than 1, the resumed run reproduces the recorded history (including the
-order in which parallel runs finished) and then continues.  When runs finish in a different order from one
+order in which parallel runs finished, and the runs of an interrupted batch that had finished) and then
+continues.  When runs finish in a different order from one
 run to the next, the uninterrupted run itself is not reproducible, so only the recorded part is guaranteed to
 be identical.
 
