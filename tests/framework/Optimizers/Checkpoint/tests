@@ -2,7 +2,10 @@
   # Each case: <case> runs uninterrupted; <case>Abort records a checkpoint and stops the process right
   # after a given record (test hook RAVEN_CHECKPOINT_ABORT_AFTER); <case>Resume resumes from it and its
   # outputs must equal the uninterrupted outputs line for line (text compare against <case>/Straight).
-  # batchSize is 1 everywhere: with batchSize > 1 the uninterrupted run itself depends on job completion order.
+  # The genetic algorithms submit each generation as one batch (also at batchSize 1), and the checkpoint
+  # records each finished member of a batch (J record) before the batch (C record): the record numbers
+  # below stop these cases at the same generation boundary or with the same generation in flight.
+  # batchSize is 1 here: with batchSize > 1 the uninterrupted run itself depends on job completion order.
   [./gdMultiTraj]
     type = 'RavenFramework'
     input = 'gdMultiTraj.xml'
@@ -78,7 +81,7 @@
   [../]
   [./gaConstrainedAbort]
     type = 'RavenPython'
-    input = 'abortRun.py gaConstrainedCkpt.xml 5 gaConstrained/Ckpt/gaConstrained.ravenckpt'
+    input = 'abortRun.py gaConstrainedCkpt.xml 85 gaConstrained/Ckpt/gaConstrained.ravenckpt'
     prereq = gaConstrained
   [../]
   [./gaConstrainedResume]
@@ -95,7 +98,7 @@
   [../]
   [./gaDiscreteAbort]
     type = 'RavenPython'
-    input = 'abortRun.py gaDiscreteCkpt.xml 6 gaDiscrete/Ckpt/gaDiscrete.ravenckpt'
+    input = 'abortRun.py gaDiscreteCkpt.xml 66 gaDiscrete/Ckpt/gaDiscrete.ravenckpt'
     prereq = gaDiscrete
   [../]
   [./gaDiscreteResume]
@@ -112,7 +115,7 @@
   [../]
   [./nsga2ExtraOutputAbort]
     type = 'RavenPython'
-    input = 'abortRun.py nsga2ExtraOutputCkpt.xml 4 nsga2ExtraOutput/Ckpt/nsga2ExtraOutput.ravenckpt'
+    input = 'abortRun.py nsga2ExtraOutputCkpt.xml 24 nsga2ExtraOutput/Ckpt/nsga2ExtraOutput.ravenckpt'
     prereq = nsga2ExtraOutput
   [../]
   [./nsga2ExtraOutputResume]
@@ -129,7 +132,7 @@
   [../]
   [./nsga2ExtraOutputFinalAbort]
     type = 'RavenPython'
-    input = 'abortRun.py nsga2ExtraOutputFinalCkpt.xml 4 nsga2ExtraOutputFinal/Ckpt/nsga2ExtraOutputFinal.ravenckpt'
+    input = 'abortRun.py nsga2ExtraOutputFinalCkpt.xml 24 nsga2ExtraOutputFinal/Ckpt/nsga2ExtraOutputFinal.ravenckpt'
     prereq = nsga2ExtraOutputFinal
   [../]
   [./nsga2ExtraOutputFinalResume]
@@ -148,7 +151,7 @@
   [../]
   [./boAbort]
     type = 'RavenPython'
-    input = 'abortRun.py boCkpt.xml 4 bo/Ckpt/bo.ravenckpt'
+    input = 'abortRun.py boCkpt.xml 10 bo/Ckpt/bo.ravenckpt'
     prereq = bo
   [../]
   [./boResume]
@@ -157,6 +160,89 @@
     text = 'bo/Resume/final_opt.csv bo/Resume/optOut.csv bo/Resume/opt_export.csv bo/Resume/opt_export_0.csv'
     gold_files = '../bo/Straight/final_opt.csv ../bo/Straight/optOut.csv ../bo/Straight/opt_export.csv ../bo/Straight/opt_export_0.csv'
     prereq = boAbort
+  [../]
+  # Interrupted batches: the resume reuses the members of the interrupted batch recorded as finished and
+  # runs only the others. The model logs every evaluation (countedZdt.py), and <case>Count checks that
+  # the resumed run executed exactly the members not recorded as finished.
+  # gaSalvage (batchSize 1): the resumed outputs equal the uninterrupted outputs line for line.
+  # gaSalvageB4, nsga2SalvageB4 (batchSize 4): the uninterrupted run depends on the completion order,
+  # so <case>Replay replays the complete checkpoint the resumed run wrote, without running the model,
+  # and must reproduce the resumed outputs line for line.
+  [./gaSalvage]
+    type = 'RavenFramework'
+    input = 'gaSalvage.xml'
+    csv = 'gaSalvage/Straight/optOut.csv gaSalvage/Straight/opt_export.csv gaSalvage/Straight/opt_export_0.csv'
+  [../]
+  [./gaSalvageAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py gaSalvageCkpt.xml 14 gaSalvage/Ckpt/gaSalvage.ravenckpt'
+    prereq = gaSalvage
+  [../]
+  [./gaSalvageResume]
+    type = 'RavenFramework'
+    input = 'gaSalvageResume.xml'
+    text = 'gaSalvage/Resume/optOut.csv gaSalvage/Resume/opt_export.csv gaSalvage/Resume/opt_export_0.csv'
+    gold_files = '../gaSalvage/Straight/optOut.csv ../gaSalvage/Straight/opt_export.csv ../gaSalvage/Straight/opt_export_0.csv'
+    prereq = gaSalvageAbort
+  [../]
+  [./gaSalvageCount]
+    type = 'RavenPython'
+    input = 'checkEvaluations.py resume gaSalvage/Ckpt/gaSalvage.ravenckpt.prev gaSalvage/Ckpt/gaSalvage.ravenckpt gaSalvage/Resume/evaluations.txt'
+    prereq = gaSalvageResume
+  [../]
+  [./gaSalvageB4Abort]
+    type = 'RavenPython'
+    input = 'abortRun.py gaSalvageB4Ckpt.xml 13 gaSalvageB4/Ckpt/gaSalvageB4.ravenckpt'
+  [../]
+  [./gaSalvageB4Resume]
+    type = 'RavenFramework'
+    input = 'gaSalvageB4Resume.xml'
+    output = 'gaSalvageB4/Resume/optOut.csv gaSalvageB4/Resume/opt_export.csv gaSalvageB4/Resume/opt_export_0.csv'
+    prereq = gaSalvageB4Abort
+  [../]
+  [./gaSalvageB4Count]
+    type = 'RavenPython'
+    input = 'checkEvaluations.py resume gaSalvageB4/Ckpt/gaSalvageB4.ravenckpt.prev gaSalvageB4/Ckpt/gaSalvageB4.ravenckpt gaSalvageB4/Resume/evaluations.txt'
+    prereq = gaSalvageB4Resume
+  [../]
+  [./gaSalvageB4Replay]
+    type = 'RavenFramework'
+    input = 'gaSalvageB4Replay.xml'
+    text = 'gaSalvageB4/Replay/optOut.csv gaSalvageB4/Replay/opt_export.csv gaSalvageB4/Replay/opt_export_0.csv'
+    gold_files = '../gaSalvageB4/Resume/optOut.csv ../gaSalvageB4/Resume/opt_export.csv ../gaSalvageB4/Resume/opt_export_0.csv'
+    prereq = gaSalvageB4Count
+  [../]
+  [./gaSalvageB4ReplayCount]
+    type = 'RavenPython'
+    input = 'checkEvaluations.py replay gaSalvageB4/Replay/evaluations.txt'
+    prereq = gaSalvageB4Replay
+  [../]
+  [./nsga2SalvageB4Abort]
+    type = 'RavenPython'
+    input = 'abortRun.py nsga2SalvageB4Ckpt.xml 12 nsga2SalvageB4/Ckpt/nsga2SalvageB4.ravenckpt'
+  [../]
+  [./nsga2SalvageB4Resume]
+    type = 'RavenFramework'
+    input = 'nsga2SalvageB4Resume.xml'
+    output = 'nsga2SalvageB4/Resume/optOut.csv nsga2SalvageB4/Resume/opt_export.csv nsga2SalvageB4/Resume/opt_export_0.csv'
+    prereq = nsga2SalvageB4Abort
+  [../]
+  [./nsga2SalvageB4Count]
+    type = 'RavenPython'
+    input = 'checkEvaluations.py resume nsga2SalvageB4/Ckpt/nsga2SalvageB4.ravenckpt.prev nsga2SalvageB4/Ckpt/nsga2SalvageB4.ravenckpt nsga2SalvageB4/Resume/evaluations.txt'
+    prereq = nsga2SalvageB4Resume
+  [../]
+  [./nsga2SalvageB4Replay]
+    type = 'RavenFramework'
+    input = 'nsga2SalvageB4Replay.xml'
+    text = 'nsga2SalvageB4/Replay/optOut.csv nsga2SalvageB4/Replay/opt_export.csv nsga2SalvageB4/Replay/opt_export_0.csv'
+    gold_files = '../nsga2SalvageB4/Resume/optOut.csv ../nsga2SalvageB4/Resume/opt_export.csv ../nsga2SalvageB4/Resume/opt_export_0.csv'
+    prereq = nsga2SalvageB4Count
+  [../]
+  [./nsga2SalvageB4ReplayCount]
+    type = 'RavenPython'
+    input = 'checkEvaluations.py replay nsga2SalvageB4/Replay/evaluations.txt'
+    prereq = nsga2SalvageB4Replay
   [../]
   [./saConstrainedLimitChanged]
     type = 'RavenErrors'
