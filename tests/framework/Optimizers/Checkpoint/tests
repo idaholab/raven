@@ -164,4 +164,8 @@
     expect_err = 'CheckpointDiverged'
     prereq = saConstrainedResume
   [../]
+  [./convertCheckpointNode]
+    type = 'RavenPython'
+    input = 'testConvertCheckpointNode.py'
+  [../]
 []
