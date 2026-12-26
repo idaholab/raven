@@ -29,12 +29,11 @@
   single-objective GA or alternative multi-objective schemes.
 """
 
-from copy import deepcopy
 
 import numpy as np
 import xarray as xr
 
-from ..utils import frontUtils, randomUtils
+from ..utils import frontUtils
 from .MultiObjectiveGeneticAlgorithm import MultiObjectiveGeneticAlgorithm
 
 
@@ -105,10 +104,15 @@ class NSGAII(MultiObjectiveGeneticAlgorithm):
     specs = super(NSGAII, cls).getInputSpecification()
     # keep the inherited spec name 'MultiObjectiveGeneticAlgorithm' so it matches the input node tag;
     # NSGA-II is selected via the <MultiObjectiveGeneticAlgorithm type="NSGA-II"> attribute.
-    specs.description = r"""The \xmlNode{MultiObjectiveGeneticAlgorithm} with \xmlAttr{type}=\xmlString{NSGA-II} handles multi-objective problems using
-                            the Non-dominated Sorting Genetic Algorithm II (NSGA-II). It preserves all configuration options of the
-                            base genetic algorithm while enabling Pareto front ranking and crowding-distance based survivor selection
-                            to explore trade-offs between conflicting objectives."""
+    specs.description = r"""The \xmlNode{MultiObjectiveGeneticAlgorithm} with \xmlAttr{type}=\xmlString{NSGA-II}
+                            (the default) runs the Non-dominated Sorting Genetic Algorithm II. NSGA-II
+                            ranks the population by non-dominated sorting and uses crowding-distance
+                            estimation to keep a diverse set of non-dominated (Pareto-optimal) solutions,
+                            which lets it explore the trade-offs between conflicting objectives. More
+                            information about NSGA-II can be found in:\\
+
+                            Deb, Kalyanmoy, et al. ``A fast and elitist multiobjective genetic algorithm:
+                            NSGA-II.'' IEEE transactions on evolutionary computation 6.2 (2002): 182-197."""
     objective = specs.getSub('objective')
     if objective is not None:
       objective.description = r"""Name of the objective variable(s) to optimize. Provide at least two comma-separated variables
@@ -125,39 +129,12 @@ class NSGAII(MultiObjectiveGeneticAlgorithm):
     super().handleInput(paramInput)
     if not self._isMultiObjective:
       self.raiseAnError(IOError, 'NSGA-II requires at least two objectives. Use GeneticAlgorithm for single-objective problems.')
+    if self._parentSelectionType != 'tournamentSelection':
+      self.raiseAnError(IOError, 'NSGA-II currently supports only "tournamentSelection" as <parentSelection> '
+                                 '(the crowded-comparison tournament).')
+    if self._survivorSelectionType != 'rankNcrowdingBased':
+      self.raiseAnError(IOError, 'NSGA-II requires <survivorSelection> to be "rankNcrowdingBased".')
 
-  def _effectiveMutationProb(self):
-    """
-      Return the mutation probability to use this generation. With adaptive mutation enabled
-      it is annealed linearly from the configured mutationProb (first generation) to the
-      requested final value (last generation), defaulting the final value to 1/nVariables.
-      @ Out, prob, float, mutation probability for the current generation.
-    """
-    if not getattr(self, '_adaptiveMutation', False):
-      return self._mutationProb
-    if self.limit and self.limit > 1:
-      progress = min(1.0, max(0.0, (self.counter - 1) / (self.limit - 1)))
-    else:
-      progress = 0.0
-    nVariables = max(1, len(self.toBeSampled))
-    finalProb = self._adaptiveMutationFinal if self._adaptiveMutationFinal is not None else 1.0 / nVariables
-    return self._mutationProb + (finalProb - self._mutationProb) * progress
-
-  def _rankingConstraintVals(self, constraintData):
-    """
-      Return the constraint values to use for this generation's non-dominated sort. Normally this is
-      the supplied constraint data, but under stochastic ranking (Runarsson & Yao) the constraints are
-      ignored (None) with probability pf so the generation is ranked by objectives only, stochastically
-      balancing objective progress against feasibility. Drawing the coin here consumes one RNG sample
-      per generation; with stochastic ranking disabled the data passes through unchanged (no draw).
-      @ In, constraintData, np.array, constraint values for the population being ranked.
-      @ Out, constraintVals, np.array or None, constraint values, or None to rank by objectives only.
-    """
-    if not getattr(self, '_stochasticRanking', False):
-      return constraintData
-    if float(randomUtils.random(dim=1, samples=1)) < self._stochasticRankingPf:
-      return None
-    return constraintData
 
   def _crowdingNormalizationBounds(self, objectiveValues):
     """
@@ -278,82 +255,4 @@ class NSGAII(MultiObjectiveGeneticAlgorithm):
                                       coords={'CrowdingDistance': np.arange(len(currentPopCD))})
       self.popConstraintVals = offspringConstraintVals
 
-    self.popAgesArray = np.array(self.popAges)
-
-    if not hasattr(self, 'prevPopInputs') or self.prevPopInputs is None:
-      self.prevPopInputs = None
-
-    self._collectOptPointMulti(rlz,
-                               self.population,
-                               self.popRanks,
-                               self.popCrowdingDist,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals)
-
-    self._resolveNewGeneration(traj,
-                               rlz,
-                               info,
-                               self.prevPopInputs,
-                               self.popMinObjVals,
-                               self.popFitVals,
-                               self.popConstraintVals,
-                               self.popRanks,
-                               self.popCrowdingDist)
-
-    parents = self._parentSelectionInstance(self.population,
-                                            variables=list(self.toBeSampled),
-                                            fitness=self.popFitVals,
-                                            kSelection=self._kSelection,
-                                            nParents=self._nParents,
-                                            rank=self.popRanks,
-                                            crowdDistance=self.popCrowdingDist,
-                                            objVar=self._objectiveVar,
-                                            isMultiObjective=True)
-
-    childrenXover = self._crossoverInstance(parents=parents,
-                                            variables=list(self.toBeSampled),
-                                            crossoverProb=self._crossoverProb,
-                                            points=self._crossoverPoints,
-                                            distDict=self.distDict,
-                                            files=self.assemblerDict['Files']) # plugin operators (e.g. PRLO) read their data files from here
-
-    childrenMutated = self._mutationInstance(childrenXover, self.distDict, # positional: plugin mutators may name these offSprings/distDict
-                                             locs=self._mutationLocs,
-                                             mutationProb=self._effectiveMutationProb(),
-                                             variables=list(self.toBeSampled),
-                                             files=self.assemblerDict['Files'])
-
-    needsRepair = False
-    for chrom in range(min(self._nChildren, len(childrenMutated))):
-      unique = set(childrenMutated.data[chrom, :])
-      if len(childrenMutated.data[chrom, :]) != len(unique):
-        for var in self.toBeSampled:
-          if (hasattr(self.distDict[var], 'strategy') and
-              self.distDict[var].strategy == 'withoutReplacement'):
-            needsRepair = True
-            break
-      if needsRepair:
-        break
-
-    if needsRepair:
-      children = self._repairInstance(childrenMutated,
-                                      variables=list(self.toBeSampled),
-                                      distInfo=self.distDict)
-    else:
-      children = childrenMutated
-
-    children = children[:self._populationSize, :]
-
-    daChildren = xr.DataArray(children,
-                              dims=['chromosome', 'Gene'],
-                              coords={'chromosome': np.arange(np.shape(children)[0]),
-                                      'Gene': list(self.toBeSampled)})
-
-    for i in range(self.batch):
-      newRlz = {}
-      for _, var in enumerate(self.toBeSampled.keys()):
-        newRlz[var] = float(daChildren.loc[i, var].values)
-      self._submitRun(newRlz, traj, self.getIteration(traj))
-
-    self.prevPopInputs = deepcopy(self.population)
+    self._spawnNextGeneration(traj, info, rlz)
