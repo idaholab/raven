@@ -42,6 +42,13 @@
   output = 'plot/contour.png plot/surface.png plot/trisurface.png plot/wireframe.png plot/pseudocolor.png'
   [../]
 
+ [./emptyPlotSettings]
+  type = 'RavenFramework'
+  input = 'emptyPlotSettings.xml'
+  ## Only checks that a Plot with empty settings (<xlabel/>, <title><text/></title>) is read and drawn
+  output = 'plot/1-emptySettings_scatter.png'
+ [../]
+
  [./lineHistoryLabel]
   type = 'RavenFramework'
   input = 'line_plot_history_label.xml'
