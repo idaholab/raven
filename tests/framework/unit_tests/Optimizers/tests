@@ -142,6 +142,10 @@
     type = 'PyTest'
     input = 'test_survivor_selectors_pytest.py'
   [../]
+  [./pytestGaElitism]
+    type = 'PyTest'
+    input = 'test_elitism_pytest.py'
+  [../]
   [./pytestGaResolveNewGenerationColumnAlignment]
     type = 'PyTest'
     input = 'test_resolve_new_generation_column_alignment_pytest.py'
