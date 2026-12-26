@@ -1,0 +1,8 @@
+{"scopeName": "source.raven-tests", "name": "RAVEN tests spec", "patterns": [
+  {"match": "#.*$", "name": "comment.line.number-sign"},
+  {"match": "^\\s*(\\[)(\\./)?(\\.\\./|[^\\]]*)(\\])", "captures": {"1": {"name": "punctuation.section"}, "3": {"name": "entity.name.section"}, "4": {"name": "punctuation.section"}}},
+  {"match": "^\\s*(type)\\s*(=)\\s*'?([A-Za-z_]\\w*)'?", "captures": {"1": {"name": "keyword.other"}, "2": {"name": "keyword.operator"}, "3": {"name": "entity.name.type"}}},
+  {"match": "^\\s*([A-Za-z_]\\w*)\\s*(=)", "captures": {"1": {"name": "variable.parameter"}, "2": {"name": "keyword.operator"}}},
+  {"match": "'[^']*'|\"[^\"]*\"", "name": "string.quoted"},
+  {"match": "\\b(true|false|True|False)\\b", "name": "constant.language"},
+  {"match": "\\b-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?\\b", "name": "constant.numeric"}]}

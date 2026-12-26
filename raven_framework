@@ -47,6 +47,10 @@ do
     --skip-conda)
       SKIP_CONDA=0
       ;;
+    --language-server)
+      # run the RAVEN language server (LSP on stdin/stdout) for editors; nothing may be printed to stdout
+      MODE='languageServer'
+      ;;
     --profile)
       # run profiling using kernprof
       # note that methods to profile should be decorated with @profile
@@ -61,7 +65,14 @@ do
   shift
 done
 
-if [[ ! $SKIP_CONDA == 0 ]]; then
+if [[ $MODE == 'languageServer' ]]; then
+  # keep stdout clean for the protocol: environment messages go to stderr
+  if [[ ! $SKIP_CONDA == 0 ]]; then
+    source $RAVEN_DIR/scripts/establish_conda_env.sh --quiet 1>&2
+  else
+    source $RAVEN_DIR/scripts/establish_conda_env.sh --quiet --installation-manager PIP 1>&2
+  fi
+elif [[ ! $SKIP_CONDA == 0 ]]; then
   source $RAVEN_DIR/scripts/establish_conda_env.sh --quiet
 else
   source $RAVEN_DIR/scripts/establish_conda_env.sh --quiet --installation-manager PIP
@@ -70,7 +81,7 @@ fi
 PYTHON_COMMAND=${PYTHON_COMMAND:=python}
 
 # if there's no file to run after parsing arguments, run "help" after warning of the problem.
-if [ ${#ARGS[@]} -eq 0 ]; then
+if [ ${#ARGS[@]} -eq 0 ] && [[ $MODE != 'languageServer' ]]; then
   echo ''
   echo 'ERROR: No input file specified! See options below.'
   MODE='help'
@@ -85,6 +96,11 @@ case $MODE in
   'dev' )
     echo 'Running RAVEN in "dev" mode.'
     $PYTHON_COMMAND $RAVEN_DIR/raven_framework.py "${ARGS[@]}"
+    ;;
+  'languageServer' )
+    # no echo here: stdout carries the language server protocol
+    PYTHONPATH="$RAVEN_DIR/developer_tools/languageServer:$RAVEN_DIR:$PYTHONPATH" RAVEN_ROOT="$RAVEN_DIR" MPLBACKEND=Agg \
+      $PYTHON_COMMAND -m ravenLanguageServer "${ARGS[@]}"
     ;;
   'profile' )
     echo 'Running RAVEN in "profiling" mode.'
@@ -116,6 +132,9 @@ case $MODE in
     echo ''
     echo '    --skip-conda'
     echo '      Skip CONDA activation.  This assumes the correct python libraries are already in place.'
+    echo ''
+    echo '    --language-server'
+    echo '      Run the RAVEN language server for editors (LSP over stdin/stdout). See developer_tools/languageServer.'
     echo ''
     echo '    --help'
     echo '      Shows this description and exits.'
