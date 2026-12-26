@@ -65,6 +65,12 @@
     alt_root = './matching'
    [../]
  [../]
+ [./tester_exception]
+   #Checks that a tester that raises is reported and does not stop the run
+   type = 'GenericExecutable'
+   executable = 'python'
+   parameters = 'test_tester_exception.py'
+ [../]
  [./check_needed_executable]
    #Checks that this is skipped
    type = 'GenericExecutable'

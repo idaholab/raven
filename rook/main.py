@@ -38,7 +38,7 @@ except ImportError:
   psutil_avail = False
 import pool
 import trees.TreeStructure
-from Tester import Tester, Differ
+from Tester import Tester, TestResult, Differ
 
 warnings.simplefilter('default', DeprecationWarning)
 
@@ -290,6 +290,31 @@ skipped_list = []
 failed_list = []
 function_list = []
 
+def tester_exception_adapter(function):
+  """
+    Adapts function so that an exception is reported as a failed test instead of
+    stopping the whole run.
+    @ In, function, function, the run function of a tester
+    @ Out, run_function, function, function that always returns a Tester.TestResult
+  """
+  def run_function(data):
+    """
+      Runs function and turns an exception into a failed result.
+      @ In, data, any, data passed to function
+      @ Out, results, Tester.TestResult, the results of the test
+    """
+    start_time = time.time()
+    try:
+      return function(data)
+    except Exception as fail:
+      results = TestResult()
+      results.group = Tester.group_fail
+      results.message = "Tester raised {}: {}".format(type(fail).__name__, fail)
+      results.output = traceback.format_exc()
+      results.runtime = time.time() - start_time
+      return results
+  return run_function
+
 def process_result(index, _input_data, output_data):
   """
     This is a callback function that Processes the result of a test.
@@ -499,7 +524,7 @@ if __name__ == "__main__":
           differ = differs[child_type](child.tag, dict(child.attrib), test_dir)
           tester.add_differ(differ)
         id_num = len(function_list)
-        func = tester.run
+        func = tester_exception_adapter(tester.run)
         if args.load_average > 0:
           func = load_average_adapter(func)
         function_list.append((func, (test_dir)))
