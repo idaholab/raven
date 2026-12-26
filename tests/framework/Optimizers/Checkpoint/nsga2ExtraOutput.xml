@@ -1,14 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <Simulation verbosity="quiet">
   <TestInfo>
-    <name>framework/Optimizers/Checkpoint.nsga2CoreBUFinalResume</name>
+    <name>framework/Optimizers/Checkpoint.nsga2ExtraOutput</name>
     <author>Jimmy-INL</author>
     <created>2026-12-25</created>
     <classesTested>Steps.MultiRun, utils.checkpointJournal, Optimizers.MultiObjectiveGeneticAlgorithm</classesTested>
-    <description>Resumes from the checkpoint of the interrupted run and must reproduce the uninterrupted run byte for byte: NSGA-II whose SolutionExport holds model outputs that are not objectives (writeSteps final), interrupted after generation 2.</description>
+    <description>Uninterrupted run of the checkpoint regression case: NSGA-II whose SolutionExport holds model outputs that are not objectives (writeSteps every), interrupted after generation 2. Its outputs are the reference for the resumed run.</description>
   </TestInfo>
   <RunInfo>
-    <WorkingDir>nsga2CoreBUFinal/Resume</WorkingDir>
+    <WorkingDir>nsga2ExtraOutput/Straight</WorkingDir>
     <Sequence>optimize, print</Sequence>
     <batchSize>1</batchSize>
     <globalSeed>5489</globalSeed>
@@ -30,7 +30,7 @@
   </Steps>
   <Models>
     <ExternalModel ModuleToLoad="zdtExtraOutputs.py" name="ZDT" subType="">
-      <variables>x1,x2,x3,obj1,obj2,coreBU,peak</variables>
+      <variables>x1,x2,x3,obj1,obj2,extraOut,peak</variables>
     </ExternalModel>
   </Models>
   <Distributions>
@@ -43,14 +43,10 @@
     <MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-II">
       <samplerInit>
         <limit>4</limit>
-        <initialSeed>7</initialSeed>
-        <writeSteps>final</writeSteps>
+        <initialSeed>2</initialSeed>
+        <writeSteps>every</writeSteps>
         <type>min, min</type>
       </samplerInit>
-      <checkpoint>
-        <file>../Ckpt/nsga2CoreBUFinal.ravenckpt</file>
-        <resume>yes</resume>
-      </checkpoint>
       <GAparams>
         <populationSize>10</populationSize>
         <parentSelection>tournamentSelection</parentSelection>
@@ -103,11 +99,11 @@
     <PointSet name="placeholder" />
     <PointSet name="optOut">
       <Input>x1,x2,x3</Input>
-      <Output>obj1,obj2,coreBU,peak</Output>
+      <Output>obj1,obj2,extraOut,peak</Output>
     </PointSet>
     <PointSet name="opt_export">
       <Input>trajID</Input>
-      <Output>x1,x2,x3,obj1,obj2,coreBU,peak,age,batchId,rank,CD,FitnessEvaluation_obj1,FitnessEvaluation_obj2,accepted</Output>
+      <Output>x1,x2,x3,obj1,obj2,extraOut,peak,age,batchId,rank,CD,FitnessEvaluation_obj1,FitnessEvaluation_obj2,accepted</Output>
     </PointSet>
   </DataObjects>
   <OutStreams>

@@ -105,39 +105,39 @@
     gold_files = '../gaDiscrete/Straight/optOut.csv ../gaDiscrete/Straight/opt_export.csv ../gaDiscrete/Straight/opt_export_0.csv'
     prereq = gaDiscreteAbort
   [../]
-  [./nsga2CoreBU]
+  [./nsga2ExtraOutput]
     type = 'RavenFramework'
-    input = 'nsga2CoreBU.xml'
-    csv = 'nsga2CoreBU/Straight/optOut.csv nsga2CoreBU/Straight/opt_export.csv nsga2CoreBU/Straight/opt_export_0.csv'
+    input = 'nsga2ExtraOutput.xml'
+    csv = 'nsga2ExtraOutput/Straight/optOut.csv nsga2ExtraOutput/Straight/opt_export.csv nsga2ExtraOutput/Straight/opt_export_0.csv'
   [../]
-  [./nsga2CoreBUAbort]
+  [./nsga2ExtraOutputAbort]
     type = 'RavenPython'
-    input = 'abortRun.py nsga2CoreBUCkpt.xml 4 nsga2CoreBU/Ckpt/nsga2CoreBU.ravenckpt'
-    prereq = nsga2CoreBU
+    input = 'abortRun.py nsga2ExtraOutputCkpt.xml 4 nsga2ExtraOutput/Ckpt/nsga2ExtraOutput.ravenckpt'
+    prereq = nsga2ExtraOutput
   [../]
-  [./nsga2CoreBUResume]
+  [./nsga2ExtraOutputResume]
     type = 'RavenFramework'
-    input = 'nsga2CoreBUResume.xml'
-    text = 'nsga2CoreBU/Resume/optOut.csv nsga2CoreBU/Resume/opt_export.csv nsga2CoreBU/Resume/opt_export_0.csv'
-    gold_files = '../nsga2CoreBU/Straight/optOut.csv ../nsga2CoreBU/Straight/opt_export.csv ../nsga2CoreBU/Straight/opt_export_0.csv'
-    prereq = nsga2CoreBUAbort
+    input = 'nsga2ExtraOutputResume.xml'
+    text = 'nsga2ExtraOutput/Resume/optOut.csv nsga2ExtraOutput/Resume/opt_export.csv nsga2ExtraOutput/Resume/opt_export_0.csv'
+    gold_files = '../nsga2ExtraOutput/Straight/optOut.csv ../nsga2ExtraOutput/Straight/opt_export.csv ../nsga2ExtraOutput/Straight/opt_export_0.csv'
+    prereq = nsga2ExtraOutputAbort
   [../]
-  [./nsga2CoreBUFinal]
+  [./nsga2ExtraOutputFinal]
     type = 'RavenFramework'
-    input = 'nsga2CoreBUFinal.xml'
-    csv = 'nsga2CoreBUFinal/Straight/optOut.csv nsga2CoreBUFinal/Straight/opt_export.csv nsga2CoreBUFinal/Straight/opt_export_0.csv'
+    input = 'nsga2ExtraOutputFinal.xml'
+    csv = 'nsga2ExtraOutputFinal/Straight/optOut.csv nsga2ExtraOutputFinal/Straight/opt_export.csv nsga2ExtraOutputFinal/Straight/opt_export_0.csv'
   [../]
-  [./nsga2CoreBUFinalAbort]
+  [./nsga2ExtraOutputFinalAbort]
     type = 'RavenPython'
-    input = 'abortRun.py nsga2CoreBUFinalCkpt.xml 4 nsga2CoreBUFinal/Ckpt/nsga2CoreBUFinal.ravenckpt'
-    prereq = nsga2CoreBUFinal
+    input = 'abortRun.py nsga2ExtraOutputFinalCkpt.xml 4 nsga2ExtraOutputFinal/Ckpt/nsga2ExtraOutputFinal.ravenckpt'
+    prereq = nsga2ExtraOutputFinal
   [../]
-  [./nsga2CoreBUFinalResume]
+  [./nsga2ExtraOutputFinalResume]
     type = 'RavenFramework'
-    input = 'nsga2CoreBUFinalResume.xml'
-    text = 'nsga2CoreBUFinal/Resume/optOut.csv nsga2CoreBUFinal/Resume/opt_export.csv nsga2CoreBUFinal/Resume/opt_export_0.csv'
-    gold_files = '../nsga2CoreBUFinal/Straight/optOut.csv ../nsga2CoreBUFinal/Straight/opt_export.csv ../nsga2CoreBUFinal/Straight/opt_export_0.csv'
-    prereq = nsga2CoreBUFinalAbort
+    input = 'nsga2ExtraOutputFinalResume.xml'
+    text = 'nsga2ExtraOutputFinal/Resume/optOut.csv nsga2ExtraOutputFinal/Resume/opt_export.csv nsga2ExtraOutputFinal/Resume/opt_export_0.csv'
+    gold_files = '../nsga2ExtraOutputFinal/Straight/optOut.csv ../nsga2ExtraOutputFinal/Straight/opt_export.csv ../nsga2ExtraOutputFinal/Straight/opt_export_0.csv'
+    prereq = nsga2ExtraOutputFinalAbort
   [../]
   [./bo]
     # the Gaussian-process fits differ in the last digits between platforms, so the uninterrupted run is

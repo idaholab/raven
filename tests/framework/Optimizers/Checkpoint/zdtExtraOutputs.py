@@ -14,7 +14,7 @@
 """
   Three-variable ZDT1-like model with two outputs that are not objectives, used by the checkpoint
   regression tests (a SolutionExport that lists model outputs other than the objectives).
-  obj1 = x1, g = 1 + 4.5 (x2 + x3), obj2 = g (1 - sqrt(x1 / g)); coreBU = g, peak = x1 + x2 + x3
+  obj1 = x1, g = 1 + 4.5 (x2 + x3), obj2 = g (1 - sqrt(x1 / g)); extraOut = g, peak = x1 + x2 + x3
 """
 import math
 
@@ -31,5 +31,5 @@ def run(self, Inputs):
   g = 1.0 + 4.5 * (x2 + x3)
   self.obj1 = x1
   self.obj2 = g * (1.0 - math.sqrt(x1 / g))
-  self.coreBU = g
+  self.extraOut = g
   self.peak = x1 + x2 + x3
