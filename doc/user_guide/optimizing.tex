@@ -343,68 +343,131 @@ resolution of valleys, while too small a shrink factor results in many unnecessa
 % provide a clear optimization path.
 
 \subsection{Checkpoint and Restart} \label{subsec:opt checkpoint restart}
-Long optimization runs may be interrupted before convergence due to wall-time limits, system
-failures, or other external factors.  RAVEN's checkpoint/restart system allows an optimizer to
-save its state periodically and resume from that saved state in a subsequent run, avoiding the
-need to start over.
+Long optimization runs may be interrupted before they finish, for example by a wall-time limit or a
+system failure.  With a \xmlNode{checkpoint} node, the step that runs the optimizer records its history in
+a checkpoint file while it runs, and a later run of the same input resumes from that file.  A resumed run
+gives the same results as a run that was never interrupted: the same model evaluations, the same
+\xmlNode{TargetEvaluation} and step outputs, the same \xmlNode{SolutionExport} and the same final points,
+value for value.  This holds for every optimizer (\xmlNode{GradientDescent} with any gradient
+approximation, \xmlNode{SimulatedAnnealing}, \xmlNode{GeneticAlgorithm},
+\xmlNode{MultiObjectiveGeneticAlgorithm}, \xmlNode{BayesianOptimizer}), with constraints, several
+trajectories and any operators, including those provided by plugins.
 
-\subsubsection{Writing Checkpoints}
-To enable checkpoint writing, add \xmlNode{writeCheckpoint} inside the \xmlNode{samplerInit}
-block of your optimizer:
+\subsubsection{Input}
+Add a \xmlNode{checkpoint} node to the optimizer:
 \begin{lstlisting}[style=XML]
-<samplerInit>
-  <limit>500</limit>
-  <writeCheckpoint file="opt_checkpoint.ravenrst" interval="10">True</writeCheckpoint>
-</samplerInit>
+<MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-II">
+  <samplerInit>
+    <limit>200</limit>
+    <initialSeed>2</initialSeed>
+    <writeSteps>every</writeSteps>
+  </samplerInit>
+  <checkpoint>
+    <file>GAopt.ravenckpt</file>
+    <resume>auto</resume>
+  </checkpoint>
+  ...
+</MultiObjectiveGeneticAlgorithm>
 \end{lstlisting}
-The two optional attributes are:
 \begin{itemize}
-  \item \xmlAttr{file}: the path for the checkpoint file.  Defaults to
-    \texttt{<optimizerName>.ravenrst} in the working directory if omitted.
-  \item \xmlAttr{interval}: how many completed iterations pass between checkpoint writes.
-    A value of \texttt{1} (the default) writes after every iteration; \texttt{10} writes every
-    tenth iteration.
+  \item \xmlNode{file} (optional): the checkpoint file, relative to the \xmlNode{WorkingDir}.  The
+    default is \texttt{<stepName>.<optimizerName>.ravenckpt}.
+  \item \xmlNode{resume} (optional): \xmlString{no} (default) starts a new run and records it; an existing
+    checkpoint file is kept as \texttt{<file>.prev}.  \xmlString{auto} resumes if the file exists and starts
+    a new run otherwise.  \xmlString{yes} resumes, and the file must exist.
 \end{itemize}
-The checkpoint file is written in HDF5 format and contains the full optimizer state, including
-variable values, convergence history, and enough metadata to reconstruct the
-\xmlNode{SolutionExport} output.
+There is no write interval: every event is recorded when it happens, including each finished run of a
+batch, so an interruption loses at most the evaluations that were running at that moment.
 
-\subsubsection{Restarting from a Checkpoint}
-To resume an interrupted run, add \xmlNode{restartFrom} to \xmlNode{samplerInit} pointing at
-the checkpoint file produced by the previous run:
-\begin{lstlisting}[style=XML]
-<samplerInit>
-  <limit>500</limit>
-  <writeCheckpoint file="opt_checkpoint.ravenrst" interval="10">True</writeCheckpoint>
-  <restartFrom>opt_checkpoint.ravenrst</restartFrom>
-</samplerInit>
+\xmlString{auto} suits batch-queue jobs: give the input \xmlString{auto} and resubmit the same job after a
+wall-time interruption; the first job starts the run and every later job continues it.
+
+\subsubsection{How a resume works}
+The checkpoint records every input the optimizer submitted and every evaluation the model returned, in
+the order they happened.  To resume, RAVEN runs the input again: the optimizer is initialized as in the
+first run and every recorded evaluation is sent to it, and to the step outputs, through the same code as
+in the first run, but the model is not run for it (its result is read from the checkpoint).  Each input
+the optimizer generates is checked against the recorded one, bit for bit.  When the recorded history
+ends, the runs that were in flight at the interruption are submitted again and the optimization continues.
+The random-number state is part of this history, so the resumed run continues with exactly the random
+numbers the uninterrupted run would have drawn.  The optimizer's own state (populations, gradient
+history, temperatures, trained models of the \xmlNode{BayesianOptimizer}) is rebuilt by the optimizer
+itself, so nothing about it is stored in the file.
+
+The time to replay the recorded part is the optimizer's own overhead for it, without the model; it is small
+next to the model time of the runs that need restarts.
+
+A batch that was partly finished at the interruption (for example a generation of a genetic algorithm,
+which is submitted as one batch, interrupted while some of its runs were done) is not run again as a whole.
+Each run of a batch is recorded as soon as the step sees it finished, before the rest of its batch.  On
+resume, the runs recorded as finished are taken from the checkpoint and only the others are submitted
+again; when they finish, the batch is collected with the recorded runs first, in their recorded order,
+followed by the new ones, as the uninterrupted run would have collected it.  A run is never counted twice:
+if the interruption came while a run was being recorded, or between the records of two runs, the runs
+without a complete record are simply run again.
+
+\subsubsection{What may change between the runs}
+A resume is accepted when the optimizer, under the current input and the current RAVEN version, makes
+every recorded decision again; the result is then the uninterrupted run of the current input.  There is
+no fixed list of allowed changes; the replay decides.  As a guide:
+\begin{itemize}
+  \item Usually accepted: a larger \xmlNode{limit} (the run continues further; a smaller one ends it
+    earlier); \xmlNode{writeSteps}, verbosity, OutStreams and the variables of the
+    \xmlNode{SolutionExport} (rebuilt with the new ones); \xmlNode{WorkingDir} and model executable paths;
+    convergence thresholds (the result is the uninterrupted run with the new thresholds).
+  \item Refused at the first evaluation they affect: variables, distributions and bounds, objectives,
+    population size, initial values, seeds, constraints and penalties, fitness and operators and their
+    parameters, the encoding of the variables.  Also the \xmlNode{limit} of a
+    \xmlNode{SimulatedAnnealing}, whose cooling schedule depends on it.
+\end{itemize}
+A refused resume stops with an error that names the record, the variable and both values, and shows the
+change in the optimizer input, for example:
+\begin{lstlisting}
+CheckpointDiverged: Resuming from checkpoint ".../opt.ravenckpt" failed at record 2 of 201
+(after 1 collected runs): the submission (prefix "2"): variable "x" recorded
+-0.3545988560315685 (-0x1.6b1bf6676b1c0p-2), now 0.1472406863810587 (0x1.2d8c86652d8c0p-3). ...
+Changes in the optimizer input:
+-    <limit>100</limit>
++    <limit>60</limit>
 \end{lstlisting}
-Before restoring state the optimizer validates that the checkpoint is compatible with the current
-input file.  Incompatibilities that raise an error (and therefore prevent the restart) include:
-\begin{itemize}
-  \item a different optimizer type (e.g.\ a \xmlNode{GradientDescent} checkpoint used with a
-    \xmlNode{GeneticAlgorithm} input);
-  \item mismatched variable names or bounds;
-  \item for \xmlNode{GeneticAlgorithm} and \xmlNode{MultiObjectiveGeneticAlgorithm}, a different
-    population size (a multi-objective restart file written by an earlier RAVEN
-    \xmlNode{GeneticAlgorithm} is refused as a different optimizer type); and
-  \item for the genetic algorithms, a restart file written by an earlier RAVEN version (file version
-    1.0 or 1.1), whose saved state the current version cannot restore.
-\end{itemize}
-Differences in optimizer \xmlAttr{name} produce warnings but do not prevent the restart.  Once the checkpoint is loaded, the \xmlNode{SolutionExport} DataObject is
-pre-populated with the historical solution path so that output CSV files appear continuous
-across the interrupted and resumed runs.
+Restore the input of the recorded run to resume, or start a new run.
 
-\subsubsection{Typical Workflow}
-\begin{enumerate}
-  \item Run the optimizer with \xmlNode{writeCheckpoint} enabled.  The \texttt{.ravenrst} file
-    is updated at the requested interval throughout the run.
-  \item If the run is interrupted, the most recent checkpoint captures the optimizer state as of
-    the last completed write interval.
-  \item Add \xmlNode{restartFrom} pointing to the checkpoint file and resubmit.  RAVEN will
-    restore the optimizer state and continue from where it left off, respecting the original
-    \xmlNode{limit}.
-\end{enumerate}
+The model is not run for recorded evaluations, so a change to the model itself cannot be detected by the
+replay.  RAVEN warns when the model differs from the recorded one (for an \xmlNode{ExternalModel}, a
+change to its module file); if the change alters what the model computes, start a new run.
+
+The checkpoint is independent of the \xmlNode{Restart} DataObject of the samplers, and both can be given;
+when resuming, the checkpoint provides the recorded evaluations.
+
+\subsubsection{Parallel runs}
+With \xmlNode{batchSize} larger than 1, the resumed run reproduces the recorded history (including the
+order in which parallel runs finished, and the runs of an interrupted batch that had finished) and then
+continues.  When runs finish in a different order from one
+run to the next, the uninterrupted run itself is not reproducible, so only the recorded part is guaranteed to
+be identical.
+
+\subsubsection{The checkpoint file}
+The file starts with a text header (readable, for example, with \texttt{head -c 4000 GAopt.ravenckpt}) that
+records the RAVEN version, the step, the optimizer and its input, the model and the random state at the start
+of the step, followed by the recorded events.  Events are only ever appended; an interruption while one is
+being written leaves an incomplete last record, which the next resume drops (with a message).  While a
+resume replays the file, it records into \texttt{<file>.inprogress}; when the replay is complete, that file
+becomes the checkpoint and the previous one is kept as \texttt{<file>.prev}, so an interruption during the
+replay leaves the checkpoint untouched.  The \texttt{.inprogress} file of a refused or interrupted resume
+is replaced by the next run.
+
+Checkpoint files written by the earlier \xmlNode{writeCheckpoint} and \xmlNode{restartFrom} nodes
+(\texttt{.ravenrst}) are refused: they lack the random-number state and the evaluation history, so no
+resume from them could equal an uninterrupted run.  Start such runs again with \xmlNode{checkpoint}.  Inputs
+that use the old nodes can be converted with
+\texttt{python scripts/conversionScripts/toCheckpointNode.py input.xml}.
+
+\subsubsection{Optimizers and operators from plugins}
+A plugin optimizer, sampler or operator needs no code for checkpoints.  It must be deterministic given the
+input, the evaluation history and the random numbers: draw random numbers through \texttt{randomUtils} (or
+from a generator seeded with deterministic values), and do not let decisions depend on wall-clock time,
+thread timing, the order of a directory listing or the iteration order of a set of strings.  If a decision
+does not repeat, the resume stops with the error above rather than giving a different result.
 
 \subsection{Functional Constraints} \label{subsec:opt explicit constraint}
 Sometimes an optimization problem has a constrained input space, possibly where there is a tradeoff between

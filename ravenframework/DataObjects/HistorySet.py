@@ -338,8 +338,8 @@ class HistorySet(DataSet):
     """
     extraKeys = DataSet.addExpectedMeta(self, keys, params=params, overwrite=overwrite, printByDefault=printByDefault)
     self._inputMetaVars.extend(list(key for key in extraKeys if key not in params))
-    # ensure there are no duplicates
-    self._inputMetaVars = list(set(self._inputMetaVars))
+    # ensure there are no duplicates (sorted, so the order is the same in every run)
+    self._inputMetaVars = sorted(set(self._inputMetaVars))
     if params:
       self._outputMetaVars.extend(list(key for key in extraKeys if key in params))
     return extraKeys

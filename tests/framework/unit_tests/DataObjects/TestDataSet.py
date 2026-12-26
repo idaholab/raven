@@ -1118,6 +1118,21 @@ dataSF3._setScalingFactors()
 checkTrue('scaling skips non-numeric variable', 'tag' not in dataSF3._scaleFactors)
 checkTrue('scaling keeps numeric variable', 'x' in dataSF3._scaleFactors)
 
+######################################
+#    METADATA ORDER IS DETERMINISTIC #
+######################################
+# metadata keys usually arrive as a set of strings, whose iteration order changes between runs with
+# hash randomization; the registered (and printed) column order must not depend on it
+xml = createElement('DataSet', attrib={'name':'metaOrder'})
+xml.append(createElement('Input', text='a'))
+xml.append(createElement('Output', text='x'))
+dataMO = DataObjects.DataSet()
+dataMO.messageHandler = mh
+dataMO._readMoreXML(xml)
+dataMO.addExpectedMeta({'zeta', 'prefix', 'batchId', 'ProbabilityWeight'})
+checkTrue('expected meta registered in sorted order',
+          dataMO.getVars('meta') == ['ProbabilityWeight', 'batchId', 'prefix', 'zeta'])
+
 print(results)
 
 sys.exit(results["fail"])
