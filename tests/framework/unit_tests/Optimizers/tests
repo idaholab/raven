@@ -151,11 +151,7 @@
     input = 'test_mogai_population_cache_duplicate_chromosome_pytest.py'
   [../]
 
-  # RavenSampled: checkpoint / dedup / fitness normalization
-  [./testCheckpoint]
-    type = 'RavenPython'
-    input = 'testCheckpoint.py'
-  [../]
+  # RavenSampled: dedup / fitness normalization
   [./testDeduplication]
     type = 'RavenPython'
     input = 'testDeduplication.py'

@@ -285,9 +285,6 @@ class GeneticAlgorithm(RavenSampled):
                                      (with respect the domain of to population/iterations). The metric is normalized between 0 and 1,
                                      which implies that values closer to 1.0 represents a tighter convergence criterion."""}
 
-  # Version tracking protects against formatting changes being misinterpreted in the checkpoint reload.
-  _checkpointStateSchemaVersion = '2.0'
-
   def __init__(self):
     """
       Constructor.
@@ -310,7 +307,7 @@ class GeneticAlgorithm(RavenSampled):
     self.popOffspringRowIdx = None                               # per-survivor row index into this generation's rlz (None for a carried-over parent)
     self.popAgesArray = None                                     # ages as an array for reporting
     self.prevPopInputs = None                                    # previous survivor population for convergence checks
-    self._sampledPopulationInfo = {}                             # maps evaluated genotypes to their fitness, for checkpoint/restart and survivor bookkeeping
+    self._sampledPopulationInfo = {}                             # maps evaluated genotypes to their fitness, for survivor bookkeeping
     self.population = None                                       # panda Dataset container containing the population at the beginning of each generation iteration
     self.popAge = None                                           # population age
     self.ahdp = np.nan                                           # p-Average Hausdorff Distance between populations
@@ -814,10 +811,6 @@ class GeneticAlgorithm(RavenSampled):
     meta = ['batchId']
     self.addMetaKeys(meta)
     self.batch = self._populationSize
-    if self._checkpointRestored:
-      # Submission queue already populated from checkpoint state; skip initial population submission.
-      self.raiseAMessage('Resuming from checkpoint; skipping initial population submission.')
-      return
     if self._populationSize != len(self._initialValues):
       self.raiseAnError(IOError, f'Number of initial values provided for each variable is {len(self._initialValues)}, while the population size is {self._populationSize}')
     for _, init in enumerate(self._initialValues):
@@ -1210,93 +1203,6 @@ class GeneticAlgorithm(RavenSampled):
       normalized = (np.asarray(values, dtype=float) - mean) / std
     normalized = np.where(np.isnan(normalized), 0.0, normalized)
     return mean, std, normalized.reshape(-1)
-
-  ################
-  # Checkpoint/restart hooks. The base GeneticAlgorithm serializes single-objective survivor
-  # state; MultiObjectiveGeneticAlgorithm overrides these to add its multi-objective state.
-  ################
-  def _getCheckpointSettings(self):
-    """
-      Returns GA-specific configuration settings for restart validation, merged with the base class settings.
-      @ In, None
-      @ Out, settings, dict, configuration settings required for restart compatibility checks
-    """
-    settings = RavenSampled._getCheckpointSettings(self)
-    settings['populationSize']   = self._populationSize
-    settings['isMultiObjective'] = self._isMultiObjective
-    return settings
-
-  def _getCheckpointState(self):
-    """
-      Returns GA-specific runtime state merged with the base class state. Population containers
-      are serialized defensively (only if already set) so a checkpoint taken before the first
-      generation still round-trips.
-      @ In, None
-      @ Out, state, dict, serializable optimizer runtime state
-    """
-    state = RavenSampled._getCheckpointState(self)
-    state.update({
-      'population':        getattr(self, 'population', None),
-      'popFitVals':        getattr(self, 'popFitVals', None),
-      'popMinObjVals':     getattr(self, 'popMinObjVals', None),
-      'popAges':           getattr(self, 'popAges', None),
-      'popConstraintVals': getattr(self, 'popConstraintVals', None),
-      'prevPopInputs':     getattr(self, 'prevPopInputs', None),
-      'bestPoint':         getattr(self, 'bestPoint', None),
-      'bestFitVal':        getattr(self, 'bestFitVal', None),
-      '_convergenceInfo':  getattr(self, '_convergenceInfo', {}),
-      '_acceptHistory':    getattr(self, '_acceptHistory', {}),
-      '_acceptRerun':      getattr(self, '_acceptRerun', {}),
-    })
-    return state
-
-  def _restoreCheckpointState(self, state):
-    """
-      Restores GA-specific runtime state, then delegates base class state restoration to super().
-      @ In, state, dict, state dict previously produced by _getCheckpointState
-      @ Out, None
-    """
-    RavenSampled._restoreCheckpointState(self, state)
-    self.population        = state.get('population')
-    self.popFitVals        = state.get('popFitVals')
-    self.popMinObjVals     = state.get('popMinObjVals')
-    self.popAges           = state.get('popAges')
-    self.popConstraintVals = state.get('popConstraintVals')
-    self.prevPopInputs     = state.get('prevPopInputs')
-    self.bestPoint         = state.get('bestPoint')
-    self.bestFitVal        = state.get('bestFitVal')
-    # Trajectory-indexed dicts have int keys serialized as strings by JSON; restore them.
-    self._convergenceInfo  = {int(k): v for k, v in state.get('_convergenceInfo', {}).items()}
-    self._acceptHistory    = {int(k): v for k, v in state.get('_acceptHistory', {}).items()}
-    self._acceptRerun      = {int(k): v for k, v in state.get('_acceptRerun', {}).items()}
-
-  def _validateCheckpoint(self, checkpoint):
-    """
-      Validates GA-specific settings in the checkpoint before restore. Calls super() for base checks.
-      @ In, checkpoint, dict, loaded checkpoint dict
-      @ Out, None
-    """
-    RavenSampled._validateCheckpoint(self, checkpoint)
-    # The GA state keys changed in checkpoint version 1.2; restoring an older file would silently leave
-    # the population empty, so refuse it instead.
-    ckptVersion = checkpoint.get('version', '0.0')
-    if ckptVersion in ('1.0', '1.1'):
-      self.raiseAnError(IOError,
-          f'Restart file version "{ckptVersion}" was written by an earlier RAVEN genetic algorithm, whose saved '
-          'state this version cannot restore. Start the run again without the restart file.')
-    settings = checkpoint.get('settings', {})
-    ckptPopSize = settings.get('populationSize')
-    if ckptPopSize is not None and ckptPopSize != self._populationSize:
-      self.raiseAnError(IOError,
-          f'Restart file population size ({ckptPopSize}) does not match the current population '
-          f'size ({self._populationSize}). Population size cannot change between runs.')
-    ckptIsMulti = settings.get('isMultiObjective')
-    if ckptIsMulti is not None and ckptIsMulti != self._isMultiObjective:
-      ckptMode = 'multi-objective' if ckptIsMulti else 'single-objective'
-      curMode  = 'multi-objective' if self._isMultiObjective else 'single-objective'
-      self.raiseAnError(IOError,
-          f'Restart file was written in {ckptMode} mode but the current configuration is '
-          f'{curMode}. This setting cannot change between runs.')
 
   def _resolveNewGeneration(self, traj, rlz, info, pastPop, minObjVals, fitVals, constraintVals, ranks=None, CD=None):
     """

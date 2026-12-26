@@ -23,14 +23,8 @@ from __future__ import division, print_function, unicode_literals, absolute_impo
 
 # External Modules----------------------------------------------------------------------------------
 import abc
-import ast
 from collections import deque, OrderedDict
 import copy
-import datetime
-import h5py
-import json
-import math
-import os
 import numpy as np
 import xarray as xr
 # External Modules End------------------------------------------------------------------------------
@@ -40,111 +34,11 @@ from ..utils import InputData, InputTypes
 from .Optimizer import Optimizer
 # Internal Modules End------------------------------------------------------------------------------
 
-# Sentinel strings used to represent non-JSON-native float values in checkpoint state.
-_NAN_SENTINEL    = '__checkpoint_nan__'
-_POSINF_SENTINEL = '__checkpoint_inf__'
-_NEGINF_SENTINEL = '__checkpoint_neginf__'
-
-# Checkpoint file format version. 1.1: dedup cache is now capped (_MAX_DEDUP_CACHE_SIZE) and no
-# longer stores a separate '_evaluatedSubmissionKeys' field; 1.0 checkpoints still restore
-# correctly, that field is just ignored on read. 1.2: the genetic-algorithm state was renamed
-# (matingPopInputs -> population, bestFitness -> bestFitVal, ...) and multi-objective runs moved to
-# MultiObjectiveGeneticAlgorithm; GeneticAlgorithm refuses to restore a 1.0/1.1 file (see
-# GeneticAlgorithm._validateCheckpoint), other optimizers still restore it.
-_CHECKPOINT_VERSION = '1.2'
-# Checkpoint versions this code can still restore from without a compatibility warning. Keep
-# every version whose restore path remains supported (see _restoreCheckpointState/_CHECKPOINT_VERSION
-# history above) even after _CHECKPOINT_VERSION advances past it.
-_SUPPORTED_CHECKPOINT_VERSIONS = ('1.0', '1.1', '1.2')
-
-# Cap on the number of evaluated-point entries kept for deduplication. Without a cap, both
-# in-memory usage and per-checkpoint JSON serialization time grow with total run length (every
-# evaluated point is kept forever). Oldest entries are evicted first; an evicted point is simply
+# Cap on the number of evaluated-point entries kept for deduplication. Without a cap, in-memory
+# usage grows with total run length (every evaluated point is kept forever). Oldest entries are evicted first; an evicted point is simply
 # no longer recognized as a duplicate and gets re-evaluated, which is correct (if wasteful) rather
 # than the alternative of matching it as a duplicate but having no cached result to replay.
 _MAX_DEDUP_CACHE_SIZE = 5000
-
-def _encodeCheckpointState(obj):
-  """
-    Recursively converts an optimizer state dict to a JSON-safe representation.
-    Handles numpy scalars/arrays, xarray objects, deques, sets, and tuples.
-    NaN and Inf float values are replaced with sentinel strings.
-    All dict keys are converted to strings (required by JSON).
-    @ In, obj, any, Python object to encode
-    @ Out, obj, any, JSON-serializable representation
-  """
-  if isinstance(obj, float):
-    if math.isnan(obj):
-      return _NAN_SENTINEL
-    if math.isinf(obj):
-      return _POSINF_SENTINEL if obj > 0 else _NEGINF_SENTINEL
-    return obj
-  if isinstance(obj, np.floating):
-    return _encodeCheckpointState(float(obj))
-  if isinstance(obj, np.integer):
-    return int(obj)
-  if isinstance(obj, np.bool_):
-    return bool(obj)
-  if isinstance(obj, np.ndarray):
-    return {'__type__': 'ndarray', 'dtype': str(obj.dtype), 'data': obj.tolist()}
-  if isinstance(obj, xr.DataArray):
-    return {'__type__': 'DataArray', 'data': _encodeCheckpointState(obj.to_dict())}
-  if isinstance(obj, xr.Dataset):
-    return {'__type__': 'Dataset', 'data': _encodeCheckpointState(obj.to_dict())}
-  if isinstance(obj, deque):
-    return {'__type__': 'deque', 'maxlen': obj.maxlen,
-            'data': [_encodeCheckpointState(i) for i in obj]}
-  if isinstance(obj, set):
-    return {'__type__': 'set', 'data': [_encodeCheckpointState(i) for i in obj]}
-  if isinstance(obj, tuple):
-    return {'__type__': 'tuple', 'data': [_encodeCheckpointState(i) for i in obj]}
-  if isinstance(obj, dict):
-    # JSON requires string keys; callers must restore original key types on decode.
-    return {str(k): _encodeCheckpointState(v) for k, v in obj.items()}
-  if isinstance(obj, list):
-    return [_encodeCheckpointState(i) for i in obj]
-  return obj  # str, bool, int, None pass through unchanged
-
-def _decodeCheckpointState(obj):
-  """
-    Recursively restores a state dict encoded by _encodeCheckpointState.
-    @ In, obj, any, JSON-decoded Python object
-    @ Out, obj, any, restored Python object with original types
-  """
-  if isinstance(obj, str):
-    if obj == _NAN_SENTINEL:
-      return float('nan')
-    if obj == _POSINF_SENTINEL:
-      return float('inf')
-    if obj == _NEGINF_SENTINEL:
-      return float('-inf')
-    return obj
-  if isinstance(obj, list):
-    return [_decodeCheckpointState(i) for i in obj]
-  if isinstance(obj, dict):
-    if '__type__' not in obj:
-      return {k: _decodeCheckpointState(v) for k, v in obj.items()}
-    t = obj['__type__']
-    if t == 'ndarray':
-      return np.array(obj['data'], dtype=obj['dtype'])
-    if t == 'deque':
-      return deque((_decodeCheckpointState(i) for i in obj['data']), maxlen=obj['maxlen'])
-    if t == 'set':
-      def _toHashable(x):
-        if isinstance(x, list):
-          return tuple(_toHashable(i) for i in x)
-        return _decodeCheckpointState(x)
-      return set(_toHashable(i) for i in obj['data'])
-    if t == 'tuple':
-      return tuple(_decodeCheckpointState(i) for i in obj['data'])
-    if t == 'DataArray':
-      return xr.DataArray.from_dict(_decodeCheckpointState(obj['data']))
-    if t == 'Dataset':
-      return xr.Dataset.from_dict(_decodeCheckpointState(obj['data']))
-    # Unknown tagged type — return as plain decoded dict
-    return {k: _decodeCheckpointState(v) for k, v in obj.items()}
-  return obj
-
 
 class RavenSampled(Optimizer):
   """
@@ -166,15 +60,6 @@ class RavenSampled(Optimizer):
   # Convergence Checks
   # Note these names need to be formatted according to checkConvergence check!
   convFormat = ' ... {name:^12s}: {conv:5s}, {got:1.2e} / {req:1.2e}'
-
-  # Version of THIS CLASS's own optimizer-state schema (the field names/meaning of the dict
-  # returned by _getCheckpointState/_resolveNewGeneration-style SolutionExport rows), as opposed
-  # to _CHECKPOINT_VERSION above (the shared HDF5 checkpoint FILE FORMAT, same for every
-  # optimizer subclass). A subclass MUST bump its own override of this value whenever it renames,
-  # removes, or adds fields to its _getCheckpointState/_restoreCheckpointState state dict, or to
-  # the per-realization dict it feeds into _updateSolutionExport/addRealization -- unlike a file
-  # format change, a state-schema change is not something the restore path can gracefully degrade from.
-  _checkpointStateSchemaVersion = '1.0'
 
   ##########################
   # Initialization Methods #
@@ -204,30 +89,23 @@ class RavenSampled(Optimizer):
     init.addSub(limit)
     init.addSub(write)
 
-    writeCheckpoint = InputData.parameterInputFactory('writeCheckpoint',
-        contentType=InputTypes.BoolType,
-        printPriority=105,
-        descr=r"""Enables writing of optimizer state checkpoints after each completed iteration.
-              When \xmlString{True}, the optimizer writes a \texttt{.ravenrst} restart file that
-              can later be provided to \xmlNode{restartFrom} to resume an interrupted run. The
-              optional \xmlAttr{file} attribute sets the checkpoint file path; if omitted, the
-              file is named \texttt{<optimizerName>.ravenrst} in the working directory. The
-              optional \xmlAttr{interval} attribute controls how many completed iterations occur
-              between writes (default: 1).""")
-    writeCheckpoint.addParam('file', InputTypes.StringType, required=False,
-        descr=r"""Path for the checkpoint output file. Defaults to \texttt{<optimizerName>.ravenrst}.""")
-    writeCheckpoint.addParam('interval', InputTypes.IntegerType, required=False,
-        descr=r"""Number of completed iterations between checkpoint writes. Default: 1.""")
-    init.addSub(writeCheckpoint)
-
-    restartFrom = InputData.parameterInputFactory('restartFrom',
-        contentType=InputTypes.StringType,
-        printPriority=106,
-        descr=r"""Path to an existing \texttt{.ravenrst} checkpoint file from which the optimizer
-              should resume. The optimizer validates that the settings in the restart file are
-              compatible with the current XML configuration before restoring state. See
-              \xmlNode{writeCheckpoint} for producing restart files.""")
-    init.addSub(restartFrom)
+    checkpoint = InputData.parameterInputFactory('checkpoint', printPriority=105,
+        descr=r"""records the step that runs this optimizer in a checkpoint file while it runs, so that
+              an interrupted run can be resumed. A resumed run gives the same results as a run that
+              was never interrupted: on resume, RAVEN runs the optimizer again over the recorded
+              history, serving every recorded model evaluation from the file instead of running the
+              model, checks that every regenerated model input equals the recorded one, and then
+              continues the run. See the user guide section on checkpoints.""")
+    checkpoint.addSub(InputData.parameterInputFactory('file', contentType=InputTypes.StringType,
+        descr=r"""checkpoint file path, relative to the \xmlNode{WorkingDir}.
+              \default{\texttt{<stepName>.<optimizerName>.ravenckpt}}"""))
+    resumeEnum = InputTypes.makeEnumType('checkpointResume', 'checkpointResumeType', ['no', 'auto', 'yes'])
+    checkpoint.addSub(InputData.parameterInputFactory('resume', contentType=resumeEnum,
+        descr=r"""whether to resume from the checkpoint file. \xmlString{no}: start a new run and record
+              it (an existing file is kept as \texttt{<file>.prev}); \xmlString{auto}: resume if the file
+              exists, otherwise start a new run (for batch-queue jobs that resubmit the same input after
+              an interruption); \xmlString{yes}: resume, and the file must exist. \default{no}"""))
+    specs.addSub(checkpoint)
 
     return specs
 
@@ -287,14 +165,39 @@ class RavenSampled(Optimizer):
     # problem.
     self._objMult = {} #max will be -1, min will be 1
     self._objMultArray = np.array([])
-    # Checkpoint / restart
-    self._writeCheckpointEnabled = False   # whether to write a checkpoint file after each iteration
-    self._checkpointFile = None            # path for the checkpoint output file
-    self._checkpointInterval = 1           # write checkpoint every N completed iterations
-    self._restartFromFile = None           # path to a .ravenrst file to resume from
-    self._checkpointRestored = False       # True after a successful checkpoint restore
-    self.__checkpointIterCount = 0         # iteration counter for interval-based checkpoint writing
+    # checkpoint (the step that runs this optimizer records and replays it, see Steps/MultiRun.py)
+    self._checkpointFile = None    # checkpoint file path relative to the WorkingDir, None for the default name
+    self._checkpointResume = None  # None if no <checkpoint> node, else 'no', 'auto' or 'yes'
+    self._inputXmlText = ''        # this optimizer's input node as text, kept for checkpoint messages
 
+  def _readMoreXML(self, xmlNode):
+    """
+      Reads the input node, keeping it as text so that a checkpoint can show what changed in the input.
+      @ In, xmlNode, xml.etree.ElementTree.Element, this optimizer's input node
+      @ Out, None
+    """
+    # (without the <checkpoint> node itself, which changes between recording and resuming)
+    self._inputXmlText = self._nodeText(xmlNode, skip=('checkpoint',))
+    Optimizer._readMoreXML(self, xmlNode)
+
+  @classmethod
+  def _nodeText(cls, node, indent='', skip=()):
+    """
+      Renders an input node and its children as indented text (one element per line).
+      @ In, node, xml.etree.ElementTree.Element, node
+      @ In, indent, str, optional, indentation of this node
+      @ In, skip, tuple(str), optional, tags of child nodes to leave out
+      @ Out, text, str, rendered node
+    """
+    attrib = ''.join(f' {key}="{val}"' for key, val in node.attrib.items())
+    text = (node.text or '').strip()
+    children = [child for child in node if child.tag not in skip]
+    if not children:
+      return f'{indent}<{node.tag}{attrib}>{text}</{node.tag}>'
+    lines = [f'{indent}<{node.tag}{attrib}>{text}']
+    lines.extend(cls._nodeText(child, indent + '  ') for child in children)
+    lines.append(f'{indent}</{node.tag}>')
+    return '\n'.join(lines)
 
   def handleInput(self, paramInput):
     """
@@ -314,20 +217,16 @@ class RavenSampled(Optimizer):
       writeSteps = init.findFirst('writeSteps')
       if writeSteps is not None:
         self._writeSteps = writeSteps.value
-      # writeCheckpoint
-      writeCheckpointNode = init.findFirst('writeCheckpoint')
-      if writeCheckpointNode is not None and writeCheckpointNode.value:
-        self._writeCheckpointEnabled = True
-        fileAttr = writeCheckpointNode.parameterValues.get('file', None)
-        if fileAttr is not None:
-          self._checkpointFile = fileAttr
-        intervalAttr = writeCheckpointNode.parameterValues.get('interval', None)
-        if intervalAttr is not None:
-          self._checkpointInterval = int(intervalAttr)
-      # restartFrom
-      restartFromNode = init.findFirst('restartFrom')
-      if restartFromNode is not None:
-        self._restartFromFile = restartFromNode.value
+    # checkpoint
+    checkpoint = paramInput.findFirst('checkpoint')
+    if checkpoint is not None:
+      self._checkpointResume = 'no'
+      fileNode = checkpoint.findFirst('file')
+      if fileNode is not None:
+        self._checkpointFile = fileNode.value.strip()
+      resumeNode = checkpoint.findFirst('resume')
+      if resumeNode is not None:
+        self._checkpointResume = resumeNode.value
     # additional checks
     if self.limit is None:
       self.raiseAnError(IOError, 'A <limit> is required for any RavenSampled Optimizer!')
@@ -350,12 +249,6 @@ class RavenSampled(Optimizer):
     Optimizer.initialize(self, externalSeeding=externalSeeding, solutionExport=solutionExport)
     self.batch = 1
     self.batchId = 0
-    # Set default checkpoint file path now that self.name is available
-    if self._writeCheckpointEnabled and self._checkpointFile is None:
-      self._checkpointFile = f'{self.name}.ravenrst'
-    # If a restart file was provided, restore optimizer state (assembler objects are live at this point)
-    if self._restartFromFile is not None:
-      self._restoreFromCheckpoint()
 
   ###############
   # Run Methods #
@@ -415,8 +308,6 @@ class RavenSampled(Optimizer):
       restoredInfo, restoredRlz = self._restoreDeduplicatedSubmissions()
       if restoredRlz is not None:
         self._useRealization(restoredInfo, restoredRlz)
-        if self._writeCheckpointEnabled:
-          self._writeCheckpoint()
 
     # we're not ready yet if we don't have anything in queue
     ready = ready and len(self._submissionQueue) != 0
@@ -525,276 +416,38 @@ class RavenSampled(Optimizer):
     restoredInfo, restoredRlz = self._restoreDeduplicatedSubmissions(info, rlz)
     if restoredRlz is not None:
       self._useRealization(restoredInfo, restoredRlz)
-      if self._writeCheckpointEnabled:
-        self._writeCheckpoint()
 
-  ###########################
-  # Checkpoint / Restart    #
-  ###########################
-
-  def _getCheckpointSettings(self):
+  def getCheckpointSettings(self):
     """
-      Returns a dict of critical configuration settings to embed in the checkpoint for validation
-      on restart. Subclasses should call super() and add algorithm-specific settings.
+      Provides the checkpoint settings from the input to the step that records and replays this optimizer.
       @ In, None
-      @ Out, settings, dict, configuration settings required for restart compatibility checks
+      @ Out, settings, dict or None, {'file': str or None, 'resume': 'no', 'auto' or 'yes'},
+        or None if no checkpoint was requested
     """
-    return {
-      'variables':         sorted(self.toBeSampled.keys()),
-      'objectiveVars':     self._objectiveVar,
-      'minMax':            self._minMax,
-      # See the class-level docstring on _checkpointStateSchemaVersion: this is the ACTUAL
-      # optimizer class's own state-dict/SolutionExport-row schema version (e.g. GeneticAlgorithm
-      # overrides the class attribute), not the shared file-format _CHECKPOINT_VERSION above.
-      'stateSchemaVersion': self._checkpointStateSchemaVersion,
-    }
+    if self._checkpointResume is None:
+      return None
+    return {'file': self._checkpointFile, 'resume': self._checkpointResume}
 
-  def _getCheckpointState(self):
+  def getCheckpointIdentity(self):
     """
-      Returns a dict of runtime state variables to be persisted in the checkpoint.
-      Subclasses should call super() and add algorithm-specific state.
+      Provides the settings a checkpoint must agree with before it is replayed (a quick structural check;
+      the replay itself decides whether the recorded history is valid under the current input).
       @ In, None
-      @ Out, state, dict, serializable optimizer runtime state
+      @ Out, identity, dict, JSON-serializable description of this optimizer
     """
-    return {
-      'counter':                  self.counter,
-      'batchId':                  self.batchId,
-      '__stepCounter':            self.__stepCounter,
-      '_stepTracker':             self._stepTracker,
-      '_optPointHistory':         self._optPointHistory,
-      '_rerunsSinceAccept':       self._rerunsSinceAccept,
-      '_activeTraj':              self._activeTraj,
-      '_cancelledTraj':           self._cancelledTraj,
-      '_convergedTraj':           self._convergedTraj,
-      '_trajCounter':             self._trajCounter,
-      '_submissionQueue':         list(self._submissionQueue),
-      # bounded by _MAX_DEDUP_CACHE_SIZE, so this no longer grows (and re-serializes) without limit
-      # as the run gets longer; oldest entries are dropped from dedup detection along with it.
-      '_evaluatedSubmissionData': dict(self._evaluatedSubmissionData),
-    }
+    return {'class': self.__class__.__name__,
+            'name': self.name,
+            'variables': sorted(self.toBeSampled.keys()),
+            'objectives': list(self._objectiveVar),
+            'minMax': list(self._minMax)}
 
-  def _restoreCheckpointState(self, state):
+  def getCheckpointInputText(self):
     """
-      Restores runtime state variables from a checkpoint state dict.
-      Subclasses should call super() and restore algorithm-specific state.
-      @ In, state, dict, state dict previously produced by _getCheckpointState
-      @ Out, None
-    """
-    self.counter                  = state['counter']
-    self.batchId                  = state['batchId']
-    self._trajCounter             = state['_trajCounter']
-    # Trajectory-indexed dicts have int keys serialized as strings by JSON; restore them.
-    self.__stepCounter            = {int(k): v for k, v in state['__stepCounter'].items()}
-    self._stepTracker             = {int(k): v for k, v in state['_stepTracker'].items()}
-    self._optPointHistory         = {int(k): v for k, v in state['_optPointHistory'].items()}
-    self._rerunsSinceAccept       = {int(k): v for k, v in state['_rerunsSinceAccept'].items()}
-    self._cancelledTraj           = {int(k): v for k, v in state['_cancelledTraj'].items()}
-    self._convergedTraj           = {int(k): v for k, v in state['_convergedTraj'].items()}
-    self._activeTraj              = state['_activeTraj']
-    self._submissionQueue         = deque(state['_submissionQueue'])
-    # Keys are tuple-of-tuples serialized as strings; restore via ast.literal_eval.
-    # '_evaluatedSubmissionKeys' is ignored if present (older checkpoint format, pre-dedup-cache-cap):
-    # dedup lookup now uses _evaluatedSubmissionData directly, so no separate key set is restored.
-    self._evaluatedSubmissionData = OrderedDict(
-      (ast.literal_eval(k), v) for k, v in state['_evaluatedSubmissionData'].items())
-    self._trimDedupCache()  # in case an older, uncapped checkpoint exceeds the current cap
-
-  def _validateCheckpoint(self, checkpoint):
-    """
-      Validates that a loaded checkpoint is compatible with the current XML configuration.
-      Raises an error for incompatible settings; issues a warning for recoverable differences.
-      Subclasses should call super() and add algorithm-specific validation.
-      @ In, checkpoint, dict, loaded checkpoint dict
-      @ Out, None
-    """
-    ckptVersion = checkpoint.get('version', '0.0')
-    if ckptVersion not in _SUPPORTED_CHECKPOINT_VERSIONS:
-      self.raiseAWarning(f'Restart file version "{ckptVersion}" is not among the supported '
-                        f'checkpoint versions {_SUPPORTED_CHECKPOINT_VERSIONS}; compatibility '
-                        f'is not guaranteed.')
-    # State-schema compatibility is a hard requirement, not a soft warning like the file-format
-    # version above: unlike the file format (which this class's own restore path can tolerate
-    # drifting, e.g. an ignored legacy field), a subclass-specific state-schema change (renamed/
-    # added/removed fields) is not something the generic restore path can degrade gracefully from.
-    ckptStateSchemaVersion = checkpoint.get('settings', {}).get('stateSchemaVersion', '1.0')
-    if ckptStateSchemaVersion != self._checkpointStateSchemaVersion:
-      self.raiseAnError(IOError,
-          f'Restart file was written with {self.__class__.__name__} state-schema version '
-          f'"{ckptStateSchemaVersion}" but the current code uses state-schema version '
-          f'"{self._checkpointStateSchemaVersion}". The internal structure of this optimizer\'s '
-          f'saved state has changed incompatibly since this checkpoint was written, so it cannot be safely restored.')
-    ckptType = checkpoint.get('optimizerType', 'unknown')
-    if ckptType != self.__class__.__name__:
-      self.raiseAnError(IOError,
-          f'Restart file was written by optimizer type "{ckptType}" but the current optimizer '
-          f'is "{self.__class__.__name__}". Restart files cannot be used across different optimizer types.')
-    ckptName = checkpoint.get('optimizerName', '')
-    if ckptName != self.name:
-      self.raiseAWarning(f'Restart file optimizer name "{ckptName}" does not match the current '
-                        f'optimizer name "{self.name}". Proceeding with restore.')
-    settings = checkpoint.get('settings', {})
-    ckptVars = settings.get('variables', [])
-    currentVars = sorted(self.toBeSampled.keys())
-    if ckptVars != currentVars:
-      self.raiseAnError(IOError,
-          f'Restart file variable set {ckptVars} does not match the current variable set {currentVars}.')
-    ckptObjs = settings.get('objectiveVars', [])
-    if ckptObjs != self._objectiveVar:
-      self.raiseAnError(IOError,
-          f'Restart file objective variables {ckptObjs} do not match the current objective '
-          f'variables {self._objectiveVar}.')
-    ckptMinMax = settings.get('minMax', [])
-    if ckptMinMax != self._minMax:
-      self.raiseAnError(IOError,
-          f'Restart file min/max settings {ckptMinMax} do not match the current settings {self._minMax}.')
-
-  def _writeCheckpoint(self):
-    """
-      Serializes the current optimizer state to the checkpoint file. Respects the configured
-      write interval; writes are skipped until the interval is reached.
+      Provides this optimizer's input node as text, for checkpoint headers and divergence messages.
       @ In, None
-      @ Out, None
+      @ Out, text, str, input node
     """
-    self.__checkpointIterCount += 1
-    if self.__checkpointIterCount % self._checkpointInterval != 0:
-      self.raiseADebug(f'Checkpoint write skipped '
-                       f'({self.__checkpointIterCount % self._checkpointInterval} / {self._checkpointInterval} intervals elapsed).')
-      return
-    generation = self.getIteration(self._activeTraj[0]) if self._activeTraj else 0
-    self.raiseAMessage(f'Writing checkpoint for generation {generation} to "{self._checkpointFile}" ...')
-    state      = self._getCheckpointState()
-    settings   = self._getCheckpointSettings()
-    # Collect SolutionExport rows for continuous output on restart
-    rows = []
-    if self._solutionExport is not None:
-      try:
-        ds = self._solutionExport.asDataset()
-        if ds is not None and len(ds.data_vars) > 0:
-          nSamples = ds.dims.get('RAVEN_sample_ID', 0)
-          for i in range(nSamples):
-            row = {}
-            for var in ds.data_vars:
-              vals = ds[var].values
-              val  = vals[i] if vals.ndim > 0 else vals.item()
-              row[var] = val.item() if hasattr(val, 'item') else val
-            rows.append(row)
-        self.raiseADebug(f'Collected {len(rows)} SolutionExport row(s) for checkpoint.')
-      except Exception as err:
-        self.raiseAWarning(f'Could not save SolutionExport data to checkpoint: {err}')
-    with h5py.File(self._checkpointFile, 'w') as hf:
-      # Root attributes: human-readable metadata
-      hf.attrs['version']       = _CHECKPOINT_VERSION
-      hf.attrs['optimizerType'] = self.__class__.__name__
-      hf.attrs['optimizerName'] = self.name
-      hf.attrs['generation']    = generation
-      hf.attrs['timestamp']     = datetime.datetime.now().isoformat()
-      # Settings blob (JSON) used by _validateCheckpoint on restart
-      hf.create_dataset('settings', data=np.bytes_(json.dumps(settings)))
-      # Full optimizer state encoded to a JSON-safe dict, stored as a single bytes dataset.
-      # All numpy/xarray/deque/set/tuple types are handled by _encodeCheckpointState.
-      hf.create_dataset('state', data=np.bytes_(json.dumps(_encodeCheckpointState(state))))
-      # SolutionExport: columnar datasets with gzip compression for numerical variables.
-      seGrp = hf.create_group('solutionExport')
-      seGrp.attrs['nRows'] = len(rows)
-      if rows:
-        varData = {}
-        for row in rows:
-          for var, val in row.items():
-            varData.setdefault(var, []).append(val)
-        for var, vals in varData.items():
-          # Decide the HDF5 encoding from the array numpy actually infers, not from
-          # inspecting only vals[0]'s type: a column like 'rejectReason' is None for
-          # accepted candidates and a string for rejected ones, and other metadata
-          # fields can similarly carry None mixed with numeric values for some rows.
-          # Checking only the first entry (the original code) can misclassify such a
-          # column as purely numeric whenever row 0 happens not to reveal the mix,
-          # and np.array(vals) on a genuine None/non-None-type mix produces dtype
-          # 'O' (object), which h5py cannot store natively -- confirmed this crashed
-          # an ordinary checkpoint write (not just a restore) the moment any
-          # candidate was rejected, and again on a different column (not
-          # 'rejectReason') carrying None mixed with floats.
-          arr = np.array(vals)
-          if arr.dtype.kind in ('O', 'U'):
-            # 'O' (object): e.g. None mixed with strings or with numbers -- not
-            # natively HDF5-storable at all. 'U' (fixed-width unicode): numpy's
-            # own inferred dtype for a column of UNIFORM strings with no None
-            # mixed in (e.g. 'accepted'/'first'/'rejected') -- also not directly
-            # storable via a plain create_dataset(data=arr) call; h5py needs its
-            # own variable-length string_dtype() for any string data, object or
-            # unicode alike. Route both to the same string-safe encoding, since
-            # this data is metadata for continuous SolutionExport output on
-            # restart, not optimizer state read back into any computation
-            # downstream.
-            strVals = ['' if v is None else str(v) for v in vals]
-            seGrp.create_dataset(var, data=np.array(strVals, dtype=object),
-                                 dtype=h5py.string_dtype())
-          else:
-            seGrp.create_dataset(var, data=arr,
-                                 compression='gzip', compression_opts=4)
-    self.raiseAMessage(f'Checkpoint written to "{self._checkpointFile}" '
-                       f'(generation {generation}, {len(rows)} SolutionExport row(s) saved).')
-
-  def _restoreFromCheckpoint(self):
-    """
-      Loads a checkpoint file, validates it against the current configuration, and restores
-      optimizer state. Also pre-populates the SolutionExport DataObject with historical rows
-      so the output file appears continuous.
-      @ In, None
-      @ Out, None
-    """
-    if not os.path.exists(self._restartFromFile):
-      self.raiseAnError(IOError, f'Restart file "{self._restartFromFile}" not found.')
-    self.raiseAMessage(f'Loading restart file "{self._restartFromFile}" ...')
-    rows = []
-    with h5py.File(self._restartFromFile, 'r') as hf:
-      # Build a metadata dict from root attributes for use by _validateCheckpoint
-      checkpoint = {
-        'version':       hf.attrs.get('version', '0.0'),
-        'optimizerType': hf.attrs.get('optimizerType', 'unknown'),
-        'optimizerName': hf.attrs.get('optimizerName', ''),
-        'generation':    hf.attrs.get('generation', 'unknown'),
-        'settings':      json.loads(hf['settings'][()]),
-      }
-      self.raiseAMessage(f'Restart file metadata: optimizer "{checkpoint["optimizerName"]}" '
-                         f'(type: {checkpoint["optimizerType"]}, version: {checkpoint["version"]}, '
-                         f'generation: {checkpoint["generation"]}).')
-      # Validate settings before touching any runtime state
-      self._validateCheckpoint(checkpoint)
-      self.raiseAMessage('Restart file validated successfully against current configuration.')
-      # Decode and restore the full optimizer state
-      self.raiseAMessage('Restoring optimizer state ...')
-      state = _decodeCheckpointState(json.loads(hf['state'][()]))
-      self._restoreCheckpointState(state)
-      self.raiseAMessage(f'Optimizer state restored: counter={self.counter}, batchId={self.batchId}, '
-                         f'active trajectories={self._activeTraj}, '
-                         f'converged trajectories={list(self._convergedTraj.keys())}.')
-      # Reconstruct SolutionExport rows from the columnar datasets
-      seGrp = hf.get('solutionExport')
-      if seGrp is not None and seGrp.attrs.get('nRows', 0) > 0 and self._solutionExport is not None:
-        nRows    = int(seGrp.attrs['nRows'])
-        varNames = list(seGrp.keys())
-        self.raiseAMessage(f'Reading {nRows} SolutionExport row(s) from restart file ...')
-        for i in range(nRows):
-          row = {}
-          for var in varNames:
-            val = seGrp[var][i]
-            if isinstance(val, bytes):
-              val = val.decode('utf-8')
-            row[var] = np.atleast_1d(val)
-          rows.append(row)
-      elif self._solutionExport is not None:
-        self.raiseADebug('No SolutionExport data found in restart file.')
-    if rows and self._solutionExport is not None:
-      try:
-        for row in rows:
-          self._solutionExport.addRealization(row)
-        self.raiseAMessage(f'Restored {len(rows)} SolutionExport row(s) from restart file.')
-      except Exception as err:
-        self.raiseAWarning(f'Could not restore SolutionExport data from restart file: {err}')
-    self._checkpointRestored = True
-    gen = checkpoint.get('generation', 'unknown')
-    self.raiseAMessage(f'Successfully resumed optimizer "{self.name}" from restart file '
-                      f'"{self._restartFromFile}" (last completed generation: {gen}).')
+    return self._inputXmlText
 
   def finalizeSampler(self, failedRuns):
     """
@@ -998,7 +651,7 @@ class RavenSampled(Optimizer):
   def _trimDedupCache(self):
     """
       Evicts the least-recently-added entries from the deduplication cache once it exceeds
-      _MAX_DEDUP_CACHE_SIZE, bounding both memory use and per-checkpoint serialization cost.
+      _MAX_DEDUP_CACHE_SIZE, bounding memory use.
       @ In, None
       @ Out, None
     """

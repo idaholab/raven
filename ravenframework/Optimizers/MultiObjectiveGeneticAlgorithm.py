@@ -130,50 +130,6 @@ class MultiObjectiveGeneticAlgorithm(GeneticAlgorithm):
     self.multiBestOutputs = None
     self._populationCache = {}
 
-  def _getCheckpointState(self):
-    """
-      Returns multi-objective GA runtime state merged with the base GA + RavenSampled state.
-      Extends the single-objective base with the non-dominated-sorting bookkeeping
-      (ranks, crowding distances), the rank-1 archive (multiBest*), and the multi-objective
-      convergence metrics (ahdp/ahd/hdsm).
-      @ In, None
-      @ Out, state, dict, serializable optimizer runtime state
-    """
-    state = GeneticAlgorithm._getCheckpointState(self)
-    state.update({
-      'popRanks':                getattr(self, 'popRanks', None),
-      'popCrowdingDist':         getattr(self, 'popCrowdingDist', None),
-      'multiBestPoint':          getattr(self, 'multiBestPoint', None),
-      'multiBestFitVals':        getattr(self, 'multiBestFitVals', None),
-      'multiBestMinObjVals':     getattr(self, 'multiBestMinObjVals', None),
-      'multiBestConstraintVals': getattr(self, 'multiBestConstraintVals', None),
-      'multiBestRank':           getattr(self, 'multiBestRank', None),
-      'multiBestCD':             getattr(self, 'multiBestCD', None),
-      'ahdp':                    getattr(self, 'ahdp', np.nan),
-      'ahd':                     getattr(self, 'ahd', np.nan),
-      'hdsm':                    getattr(self, 'hdsm', np.nan),
-    })
-    return state
-
-  def _restoreCheckpointState(self, state):
-    """
-      Restores multi-objective GA runtime state, delegating base GA + RavenSampled state to super().
-      @ In, state, dict, state dict previously produced by _getCheckpointState
-      @ Out, None
-    """
-    GeneticAlgorithm._restoreCheckpointState(self, state)
-    self.popRanks                = state.get('popRanks')
-    self.popCrowdingDist         = state.get('popCrowdingDist')
-    self.multiBestPoint          = state.get('multiBestPoint')
-    self.multiBestFitVals        = state.get('multiBestFitVals')
-    self.multiBestMinObjVals     = state.get('multiBestMinObjVals')
-    self.multiBestConstraintVals = state.get('multiBestConstraintVals')
-    self.multiBestRank           = state.get('multiBestRank')
-    self.multiBestCD             = state.get('multiBestCD')
-    self.ahdp                    = state.get('ahdp', np.nan)
-    self.ahd                     = state.get('ahd', np.nan)
-    self.hdsm                    = state.get('hdsm', np.nan)
-
   @classmethod
   def getInputSpecification(cls):
     """
