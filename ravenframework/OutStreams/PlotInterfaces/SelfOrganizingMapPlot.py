@@ -32,6 +32,21 @@ from .PlotInterface import PlotInterface
 from ...utils import InputData, InputTypes
 
 
+def meanPerNode(sums, counts):
+  """
+    Average of the colour variable at each SOM node.
+    Nodes with no samples get NaN, so the colour map leaves them blank.
+    @ In, sums, np.ndarray, sum of the colour variable per node
+    @ In, counts, np.ndarray, number of samples per node
+    @ Out, averages, np.ndarray, sums / counts where counts > 0, NaN elsewhere
+  """
+  # np.divide with where= but no out= leaves the skipped entries uninitialised,
+  # so empty nodes would hold whatever was in memory (huge values or NaN by chance)
+  averages = np.full(np.shape(sums), np.nan, dtype=float)
+  np.divide(sums, counts, out=averages, where=np.asarray(counts) > 0)
+  return averages
+
+
 class SelfOrganizingMapPlot(PlotInterface):
   """
   Project samples onto a 2-D self-organising map lattice. Toggle generation
@@ -215,9 +230,7 @@ class SelfOrganizingMapPlot(PlotInterface):
         sums = np.zeros((rows * cols,), dtype=float)
         sums += np.bincount(assignments, weights=colorSeries.to_numpy(dtype=float),
                             minlength=rows * cols)
-        with np.errstate(invalid='ignore'):
-          averages = np.divide(sums, counts.reshape(-1), where=counts.reshape(-1) > 0)
-        colorValues = averages.reshape(rows, cols)
+        colorValues = meanPerNode(sums, counts.reshape(-1)).reshape(rows, cols)
       else:
         # For categorical, store dominant label index
         labels = colorSeries.astype(str).to_numpy()

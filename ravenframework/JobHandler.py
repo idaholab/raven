@@ -1042,7 +1042,7 @@ class JobHandler(BaseType):
     """
     return self.__failedJobs
 
-  def getFinished(self, removeFinished=True, jobIdentifier='', uniqueHandler="any"):
+  def getFinished(self, removeFinished=True, jobIdentifier='', uniqueHandler="any", memberFinished=None):
     """
       Method to get the list of jobs that ended (list of objects)
       @ In, removeFinished, bool, optional, flag to control if the finished jobs
@@ -1053,6 +1053,9 @@ class JobHandler(BaseType):
         each runner. If provided, just the jobs that have the uniqueIdentifier
         will be retrieved. By default uniqueHandler = 'any' => all the jobs for
         which no uniqueIdentifier has been set up are going to be retrieved
+      @ In, memberFinished, callable, optional, if given, called (by the calling thread, after the
+        queue lock is released) with each finished member of a batch the first time a call with this
+        argument sees it finished, in the order the member joins its batch, before the batch is returned
       @ Out, finished, list, list of list containing finished jobs (InternalRunner or
         ExternalRunner objects) (if jobIdentifier is None), else the finished
         jobs matching the base case jobIdentifier
@@ -1089,6 +1092,14 @@ class JobHandler(BaseType):
           runsToBeRemoved.append(i)
           self.__checkAndRemoveFinished(run)
           #FIXME: IF THE RUN IS PART OF A BATCH AND IT FAILS, WHAT DO WE DO? alfoa
+      # report the members of the batches that finished since the last report
+      newMembers = []
+      if memberFinished is not None:
+        for batch in self.__batching.values():
+          for run in batch['finished']:
+            if not run.memberReported and run.uniqueHandler == uniqueHandler and run.identifier.startswith(jobIdentifier):
+              run.memberReported = True
+              newMembers.append(run)
       # check if batches are ready to be returned
       for groupId in list(self.__batching.keys()):
         if len(self.__batching[groupId]['finished']) >  self.__batching[groupId]['size']:
@@ -1114,6 +1125,8 @@ class JobHandler(BaseType):
           del self.__finished[i]
 
       # end with self.__queueLock
+    for run in newMembers:
+      memberFinished(run)
     return finished
 
   def getFinishedNoPop(self):

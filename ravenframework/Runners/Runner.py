@@ -55,6 +55,7 @@ class Runner(MessageUser):
     self.metadata       = copy.copy(metadata)
     self.uniqueHandler  = uniqueHandler
     self.groupId        = None  # the id of the group this run belong to (batching, if activated)
+    self.memberReported = False # True once the JobHandler reported this batch member as finished (getFinished memberFinished)
     self.started        = False
 
     ## First attempt to use a user-specified identifier name

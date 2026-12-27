@@ -86,7 +86,7 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     self._referenceDirections = None
     self._referenceDirectionsKey = None
     # run memory of the normalization (ideal point, worst point, extreme points), carried between
-    # generations as in pymoo and DEAP; saved in checkpoints
+    # generations as in pymoo and DEAP; a resumed run rebuilds it by replaying the checkpoint journal
     self._normalizationState = {}
 
   @classmethod
@@ -118,8 +118,8 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
                               \item The \xmlString{hyperplane} normalization keeps a memory over the run, as the
                                 reference implementations do: the ideal point is the best value seen so far, and
                                 the extreme points are chosen among the previous ones and the current first
-                                front, so the scale does not jump between generations. The memory is saved in
-                                checkpoints.
+                                front, so the scale does not jump between generations. A resumed run
+                                (\xmlNode{checkpoint}) rebuilds the memory by replaying the run.
                               \item \xmlNode{survivorSelection} must be \xmlString{rankNcrowdingBased}, the
                                 multi-objective option; survival itself is by reference points, and the exported
                                 \texttt{CD} column holds each survivor's perpendicular distance to its reference
@@ -248,28 +248,6 @@ class NSGAIII(MultiObjectiveGeneticAlgorithm):
     if nichingNode is not None:
       self._nichingType = nichingNode.parameterValues.get('type', 'referencePoint')
     self._nichingInstance = nichingReturnInstance(self, name=self._nichingType)
-
-  def _getCheckpointState(self):
-    """
-      Multi-objective GA state plus the NSGA-III normalization memory.
-      @ In, None
-      @ Out, state, dict, serializable optimizer runtime state
-    """
-    state = super()._getCheckpointState()
-    state['nsga3NormalizationState'] = {key: (None if value is None else np.asarray(value).tolist())
-                                        for key, value in self._normalizationState.items()}
-    return state
-
-  def _restoreCheckpointState(self, state):
-    """
-      Restore the multi-objective GA state and the NSGA-III normalization memory.
-      @ In, state, dict, state dict produced by _getCheckpointState
-      @ Out, None
-    """
-    super()._restoreCheckpointState(state)
-    saved = state.get('nsga3NormalizationState') or {}
-    self._normalizationState = {key: (None if value is None else np.asarray(value, dtype=float))
-                                for key, value in saved.items()}
 
   def _recombine(self):
     """

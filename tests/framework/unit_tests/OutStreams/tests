@@ -1,0 +1,6 @@
+[Tests]
+  [./selfOrganizingMapPlot]
+    type = 'RavenPython'
+    input = 'testSelfOrganizingMapPlot.py'
+  [../]
+[]

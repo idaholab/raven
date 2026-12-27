@@ -30,6 +30,7 @@ from .SharedMemoryRunner import SharedMemoryRunner
 from .RayRunner import RayRunner
 from .DaskRunner import DaskRunner
 from .PassthroughRunner import PassthroughRunner
+from .JournalRunner import JournalRunner
 from .Error import Error
 
 from .Factory import factory
