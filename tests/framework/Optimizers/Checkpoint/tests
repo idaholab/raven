@@ -142,6 +142,38 @@
     gold_files = '../nsga2ExtraOutputFinal/Straight/optOut.csv ../nsga2ExtraOutputFinal/Straight/opt_export.csv ../nsga2ExtraOutputFinal/Straight/opt_export_0.csv'
     prereq = nsga2ExtraOutputFinalAbort
   [../]
+  # NSGA-III: the hyperplane normalization keeps a memory over the run (ideal, worst and extreme points).
+  # nsga3Resume stops after generation 2 (record 42); nsga3MidResume stops in generation 3 with 7 of its
+  # 12 members finished (record 50) and reuses them. Both must equal the uninterrupted run line for line.
+  [./nsga3]
+    type = 'RavenFramework'
+    input = 'nsga3.xml'
+    csv = 'nsga3/Straight/optOut.csv nsga3/Straight/opt_export.csv nsga3/Straight/opt_export_0.csv'
+  [../]
+  [./nsga3Abort]
+    type = 'RavenPython'
+    input = 'abortRun.py nsga3Ckpt.xml 42 nsga3/Ckpt/nsga3.ravenckpt'
+    prereq = nsga3
+  [../]
+  [./nsga3Resume]
+    type = 'RavenFramework'
+    input = 'nsga3Resume.xml'
+    text = 'nsga3/Resume/optOut.csv nsga3/Resume/opt_export.csv nsga3/Resume/opt_export_0.csv'
+    gold_files = '../nsga3/Straight/optOut.csv ../nsga3/Straight/opt_export.csv ../nsga3/Straight/opt_export_0.csv'
+    prereq = nsga3Abort
+  [../]
+  [./nsga3MidAbort]
+    type = 'RavenPython'
+    input = 'abortRun.py nsga3MidCkpt.xml 50 nsga3/CkptMid/nsga3.ravenckpt'
+    prereq = nsga3
+  [../]
+  [./nsga3MidResume]
+    type = 'RavenFramework'
+    input = 'nsga3MidResume.xml'
+    text = 'nsga3/ResumeMid/optOut.csv nsga3/ResumeMid/opt_export.csv nsga3/ResumeMid/opt_export_0.csv'
+    gold_files = '../nsga3/Straight/optOut.csv ../nsga3/Straight/opt_export.csv ../nsga3/Straight/opt_export_0.csv'
+    prereq = nsga3MidAbort
+  [../]
   [./bo]
     # the Gaussian-process fits differ in the last digits between platforms, so the uninterrupted run is
     # not golded; the resumed run is compared with the uninterrupted run of the same machine

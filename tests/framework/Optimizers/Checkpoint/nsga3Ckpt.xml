@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Simulation verbosity="quiet">
+  <TestInfo>
+    <name>framework/Optimizers/Checkpoint.nsga3Ckpt</name>
+    <author>Jimmy-INL</author>
+    <created>2026-12-27</created>
+    <classesTested>Steps.MultiRun, utils.checkpointJournal, Optimizers.NSGAIII</classesTested>
+    <description>The same input recording a checkpoint; the test runs it with RAVEN_CHECKPOINT_ABORT_AFTER so that the process stops right after a given record: NSGA-III on 3-objective DTLZ2 with the hyperplane normalization, whose memory is carried between generations, stopped after a whole generation.</description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>nsga3/Ckpt</WorkingDir>
+    <Sequence>optimize, print</Sequence>
+    <batchSize>1</batchSize>
+    <globalSeed>5489</globalSeed>
+  </RunInfo>
+  <Steps>
+    <MultiRun name="optimize" re-seeding="2286">
+      <Input class="DataObjects" type="PointSet">placeholder</Input>
+      <Model class="Models" type="ExternalModel">dtlz2</Model>
+      <Optimizer class="Optimizers" type="MultiObjectiveGeneticAlgorithm">GAopt</Optimizer>
+      <SolutionExport class="DataObjects" type="PointSet">opt_export</SolutionExport>
+      <Output class="DataObjects" type="PointSet">optOut</Output>
+    </MultiRun>
+    <IOStep name="print">
+      <Input class="DataObjects" type="PointSet">opt_export</Input>
+      <Input class="DataObjects" type="PointSet">optOut</Input>
+      <Output class="OutStreams" type="Print">opt_export</Output>
+      <Output class="OutStreams" type="Print">optOut</Output>
+    </IOStep>
+  </Steps>
+  <Models>
+    <ExternalModel ModuleToLoad="../../AnalyticModels/optimizing/DTLZ2_model.py" name="dtlz2" subType="">
+      <variables>x1,x2,x3,x4,f1,f2,f3</variables>
+    </ExternalModel>
+  </Models>
+  <Distributions>
+    <Uniform name="unit">
+      <lowerBound>0.0</lowerBound>
+      <upperBound>1.0</upperBound>
+    </Uniform>
+  </Distributions>
+  <Optimizers>
+    <MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-III">
+      <samplerInit>
+        <limit>6</limit>
+        <initialSeed>42</initialSeed>
+        <writeSteps>every</writeSteps>
+        <type>min, min, min</type>
+      </samplerInit>
+      <checkpoint>
+        <file>nsga3.ravenckpt</file>
+        <resume>no</resume>
+      </checkpoint>
+      <GAparams>
+        <populationSize>12</populationSize>
+        <parentSelection>randomMating</parentSelection>
+        <reproduction>
+          <crossover type="sbxCrossover">
+            <crossoverProb>1.0</crossoverProb>
+            <eta>30</eta>
+            <probVar>0.5</probVar>
+          </crossover>
+          <mutation type="polynomialMutator">
+            <mutationProb>0.25</mutationProb>
+            <eta>20</eta>
+          </mutation>
+        </reproduction>
+        <survivorSelection>rankNcrowdingBased</survivorSelection>
+      </GAparams>
+      <referenceDirections type="dasDennis"/>
+      <objectiveNormalization type="hyperplane"/>
+      <association type="perpendicular"/>
+      <niching type="referencePoint"/>
+      <variable name="x1"><distribution>unit</distribution></variable>
+      <variable name="x2"><distribution>unit</distribution></variable>
+      <variable name="x3"><distribution>unit</distribution></variable>
+      <variable name="x4"><distribution>unit</distribution></variable>
+      <objective>f1, f2, f3</objective>
+      <TargetEvaluation class="DataObjects" type="PointSet">optOut</TargetEvaluation>
+      <Sampler class="Samplers" type="MonteCarlo">MC_samp</Sampler>
+    </MultiObjectiveGeneticAlgorithm>
+  </Optimizers>
+  <Samplers>
+    <MonteCarlo name="MC_samp">
+      <samplerInit>
+        <limit>12</limit>
+        <initialSeed>050877</initialSeed>
+      </samplerInit>
+      <variable name="x1"><distribution>unit</distribution></variable>
+      <variable name="x2"><distribution>unit</distribution></variable>
+      <variable name="x3"><distribution>unit</distribution></variable>
+      <variable name="x4"><distribution>unit</distribution></variable>
+    </MonteCarlo>
+  </Samplers>
+  <DataObjects>
+    <PointSet name="placeholder"/>
+    <PointSet name="optOut">
+      <Input>x1,x2,x3,x4</Input>
+      <Output>f1,f2,f3</Output>
+    </PointSet>
+    <PointSet name="opt_export">
+      <Input>trajID</Input>
+      <Output>x1,x2,x3,x4,f1,f2,f3,age,batchId,rank,CD,FitnessEvaluation_f1,FitnessEvaluation_f2,FitnessEvaluation_f3,accepted</Output>
+    </PointSet>
+  </DataObjects>
+  <OutStreams>
+    <Print name="optOut">
+      <type>csv</type>
+      <source>optOut</source>
+    </Print>
+    <Print name="opt_export">
+      <type>csv</type>
+      <source>opt_export</source>
+      <clusterLabel>trajID</clusterLabel>
+    </Print>
+  </OutStreams>
+</Simulation>

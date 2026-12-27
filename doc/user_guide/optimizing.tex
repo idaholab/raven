@@ -350,8 +350,8 @@ gives the same results as a run that was never interrupted: the same model evalu
 \xmlNode{TargetEvaluation} and step outputs, the same \xmlNode{SolutionExport} and the same final points,
 value for value.  This holds for every optimizer (\xmlNode{GradientDescent} with any gradient
 approximation, \xmlNode{SimulatedAnnealing}, \xmlNode{GeneticAlgorithm},
-\xmlNode{MultiObjectiveGeneticAlgorithm}, \xmlNode{BayesianOptimizer}), with constraints, several
-trajectories and any operators, including those provided by plugins.
+\xmlNode{MultiObjectiveGeneticAlgorithm} of type NSGA-II or NSGA-III, \xmlNode{BayesianOptimizer}),
+with constraints, several trajectories and any operators, including those provided by plugins.
 
 \subsubsection{Input}
 Add a \xmlNode{checkpoint} node to the optimizer:
