@@ -1,0 +1,131 @@
+<?xml version="1.0" ?>
+<Simulation verbosity="quiet">
+  <TestInfo>
+    <name>raven/tests/framework/Optimizers/GeneticAlgorithms.NSGA-III_DTLZ2_4obj_constrained</name>
+    <author>Mohammad Abdo (@Jimmy-INL)</author>
+    <created>2026-12-10</created>
+    <classesTested>Optimizers.MultiObjectiveGeneticAlgorithm;Optimizers.NSGAIII</classesTested>
+    <description>NSGA-III with four objectives and an implicit constraint: DTLZ2 with M = 4 and 13
+    variables (k = 10), subject to f1 &gt;= 0.2. The feasible Pareto set is the part of the unit sphere
+    with f1 in [0.2, 1], so every survivor must satisfy the constraint and lie near the sphere.
+    Exercises NSGA-III beyond three objectives (35 Das-Dennis directions for a population of 36) and its
+    constrained domination ranking.</description>
+  </TestInfo>
+  <RunInfo>
+    <WorkingDir>NSGA3_DTLZ2_4obj_constrained</WorkingDir>
+    <Sequence>optimize,print</Sequence>
+    <batchSize>1</batchSize>
+    <globalSeed>314</globalSeed>
+  </RunInfo>
+  <Steps>
+    <MultiRun name="optimize" re-seeding="1314">
+      <Input class="DataObjects" type="PointSet">placeholder</Input>
+      <Model class="Models" type="ExternalModel">dtlz2</Model>
+      <Optimizer class="Optimizers" type="MultiObjectiveGeneticAlgorithm">GAopt</Optimizer>
+      <SolutionExport class="DataObjects" type="PointSet">opt_export</SolutionExport>
+      <Output class="DataObjects" type="PointSet">optOut</Output>
+    </MultiRun>
+    <IOStep name="print">
+      <Input class="DataObjects" type="PointSet">opt_export</Input>
+      <Output class="OutStreams" type="Print">opt_export</Output>
+    </IOStep>
+  </Steps>
+  <Models>
+    <ExternalModel ModuleToLoad="../../../../AnalyticModels/optimizing/DTLZ2_model.py" name="dtlz2" subType="">
+      <variables>x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,f1,f2,f3,f4</variables>
+    </ExternalModel>
+  </Models>
+  <Functions>
+    <External file="../../../../AnalyticModels/optimizing/dtlzConstraints.py" name="f1AtLeastFifth">
+      <variables>x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,f1</variables>
+    </External>
+  </Functions>
+  <Distributions>
+    <Uniform name="unit">
+      <lowerBound>0.0</lowerBound>
+      <upperBound>1.0</upperBound>
+    </Uniform>
+  </Distributions>
+  <Optimizers>
+    <MultiObjectiveGeneticAlgorithm name="GAopt" type="NSGA-III">
+      <samplerInit>
+        <limit>40</limit>
+        <initialSeed>314</initialSeed>
+        <writeSteps>every</writeSteps>
+        <type>min, min, min, min</type>
+      </samplerInit>
+      <GAparams>
+        <populationSize>36</populationSize>
+        <parentSelection>randomMating</parentSelection>
+        <reproduction>
+          <crossover type="sbxCrossover">
+            <crossoverProb>1.0</crossoverProb>
+            <eta>30</eta>
+            <probVar>0.5</probVar>
+          </crossover>
+          <mutation type="polynomialMutator">
+            <mutationProb>0.0769230769</mutationProb>
+            <eta>20</eta>
+          </mutation>
+        </reproduction>
+        <survivorSelection>rankNcrowdingBased</survivorSelection>
+      </GAparams>
+      <variable name="x1"><distribution>unit</distribution></variable>
+      <variable name="x2"><distribution>unit</distribution></variable>
+      <variable name="x3"><distribution>unit</distribution></variable>
+      <variable name="x4"><distribution>unit</distribution></variable>
+      <variable name="x5"><distribution>unit</distribution></variable>
+      <variable name="x6"><distribution>unit</distribution></variable>
+      <variable name="x7"><distribution>unit</distribution></variable>
+      <variable name="x8"><distribution>unit</distribution></variable>
+      <variable name="x9"><distribution>unit</distribution></variable>
+      <variable name="x10"><distribution>unit</distribution></variable>
+      <variable name="x11"><distribution>unit</distribution></variable>
+      <variable name="x12"><distribution>unit</distribution></variable>
+      <variable name="x13"><distribution>unit</distribution></variable>
+      <objective>f1, f2, f3, f4</objective>
+      <TargetEvaluation class="DataObjects" type="PointSet">optOut</TargetEvaluation>
+      <Sampler class="Samplers" type="MonteCarlo">MC_samp</Sampler>
+      <ImplicitConstraint class="Functions" type="External">f1AtLeastFifth</ImplicitConstraint>
+    </MultiObjectiveGeneticAlgorithm>
+  </Optimizers>
+  <Samplers>
+    <MonteCarlo name="MC_samp">
+      <samplerInit>
+        <limit>36</limit>
+        <initialSeed>2314</initialSeed>
+      </samplerInit>
+      <variable name="x1"><distribution>unit</distribution></variable>
+      <variable name="x2"><distribution>unit</distribution></variable>
+      <variable name="x3"><distribution>unit</distribution></variable>
+      <variable name="x4"><distribution>unit</distribution></variable>
+      <variable name="x5"><distribution>unit</distribution></variable>
+      <variable name="x6"><distribution>unit</distribution></variable>
+      <variable name="x7"><distribution>unit</distribution></variable>
+      <variable name="x8"><distribution>unit</distribution></variable>
+      <variable name="x9"><distribution>unit</distribution></variable>
+      <variable name="x10"><distribution>unit</distribution></variable>
+      <variable name="x11"><distribution>unit</distribution></variable>
+      <variable name="x12"><distribution>unit</distribution></variable>
+      <variable name="x13"><distribution>unit</distribution></variable>
+    </MonteCarlo>
+  </Samplers>
+  <DataObjects>
+    <PointSet name="placeholder"/>
+    <PointSet name="optOut">
+      <Input>x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13</Input>
+      <Output>f1,f2,f3,f4</Output>
+    </PointSet>
+    <PointSet name="opt_export">
+      <Input>trajID</Input>
+      <Output>x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,f1,f2,f3,f4,age,batchId,rank,CD,ConstraintEvaluation_f1AtLeastFifth,accepted</Output>
+    </PointSet>
+  </DataObjects>
+  <OutStreams>
+    <Print name="opt_export">
+      <type>csv</type>
+      <source>opt_export</source>
+      <clusterLabel>trajID</clusterLabel>
+    </Print>
+  </OutStreams>
+</Simulation>
